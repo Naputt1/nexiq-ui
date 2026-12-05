@@ -27,7 +27,7 @@ In practice, local UI development expects the `nexiq` repo to be checked out as 
 
 - Node.js
 - `pnpm`
-- A sibling checkout of `nexiq` at `../nexiq`
+- A sibling checkout of `nexiq` at `../nexiq` (or set `NEXIQ_REPO` in `.env.local`)
 
 ### Install
 
@@ -36,29 +36,37 @@ cd nexiq-ui
 pnpm install
 ```
 
-### Prepare The Backend Dependencies
+### Run The App (Development)
 
-Because this app resolves local package outputs from the sibling `nexiq` repository, build the backend packages before running the UI:
-
-```bash
-cd ../nexiq
-pnpm install
-pnpm --filter=@nexiq/shared build
-pnpm --filter=@nexiq/extension-sdk build
-pnpm --filter=@nexiq/cli build
-```
-
-### Run The App
+`pnpm dev` will automatically build the required `@nexiq/*` packages (via Turborepo in the sibling repo) and link them before starting Vite:
 
 ```bash
-cd ../nexiq-ui
 pnpm dev
 ```
 
+### Production Build
+
+```bash
+pnpm build
+```
+
+### Configuration
+
+If your `nexiq` repo is at a different path, create a `.env.local` file:
+
+```env
+NEXIQ_REPO=/absolute/path/to/nexiq
+```
+
+`.env.local` is gitignored — safe for per-machine setup.
+
+If the `nexiq` repo is not found, the app will use the published versions from npm.
+
 ## Main Scripts
 
-- `pnpm dev` starts the Vite and Electron development workflow.
-- `pnpm build` builds the renderer and Electron bundles, then packages the app with `electron-builder`.
+- `pnpm setup` builds and links local `@nexiq/*` packages from the sibling repo (runs automatically before `dev` and `build`).
+- `pnpm dev` builds/link local packages, then starts the Vite and Electron development workflow.
+- `pnpm build` builds/link local packages, then builds the renderer and Electron bundles with `electron-builder`.
 - `pnpm build:vite` builds the renderer and Electron entrypoints without packaging.
 - `pnpm preview` previews the built Vite app.
 - `pnpm typecheck` runs the TypeScript build checks.
@@ -77,7 +85,7 @@ This split keeps analysis logic in the core monorepo while the desktop app focus
 
 ## Development Notes
 
-- The app depends on local file-based packages from the sibling `nexiq` repo, including `@nexiq/shared` and `@nexiq/extension-sdk`.
+- The app can use local `@nexiq/*` packages from the sibling `nexiq` repo via `scripts/link-extensions.sh`. It reads `NEXIQ_REPO` from `.env.local` (defaults to `../nexiq`) and uses Turborepo to build only changed packages before linking.
 - If the backend server bundle is not found automatically, the app supports pointing at a built server via `REACT_MAP_SERVER_PATH`.
 - Production packaging uses the repository's `build-electron.sh` script and `electron-builder`.
 - The renderer stack is Vite, React, Tailwind, and Electron, with Vitest for unit tests and Playwright for e2e coverage.
