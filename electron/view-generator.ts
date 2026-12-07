@@ -742,6 +742,7 @@ async function runLazyTaskInProcess(
     analysisPaths,
     viewType,
     cacheDbPath,
+    sourceDbPath: cacheDbPath,
     lazy: true,
     expandedIds,
   });
