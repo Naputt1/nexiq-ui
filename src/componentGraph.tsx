@@ -344,16 +344,23 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
 
   const requestComboExpansions = useCallback(
     async (ids: string[]) => {
-      const expansionIds = new Set(loadedExpandedIdsRef.current);
+      const scopeIds = new Set<string>();
+      const packageIds = new Set<string>();
       for (const id of ids) {
         if (loadedExpandedIdsRef.current.has(id)) continue;
         let combo = graph.getComboByID(id);
         while (combo) {
-          expansionIds.add(combo.id);
+          if (combo.type === "package") {
+            packageIds.add(combo.id);
+          } else if (combo.type !== "entry") {
+            scopeIds.add(combo.id);
+          }
           combo = combo.parent ?? undefined;
         }
       }
-      if (expansionIds.size === loadedExpandedIdsRef.current.size) return;
+      const requestIds =
+        scopeIds.size > 0 ? Array.from(scopeIds) : Array.from(packageIds);
+      if (requestIds.length === 0) return;
 
       const targetPath = selectedSubProjects[0] || projectPath;
       const resolvedAnalysisPath =
@@ -368,7 +375,7 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
         subPath,
         gitComparisonEnabled,
         lazy: true,
-        expandedIds: Array.from(expansionIds),
+        expandedIds: requestIds,
       };
 
       try {

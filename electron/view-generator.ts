@@ -562,6 +562,67 @@ export function getRegisteredNodeTypes(): Record<string, NodeAppearance> {
  * This avoids spawning a worker and eliminates serialize/deserialize round-trips
  * between tasks, so all tasks share the same mutable Database instance.
  */
+function buildLazyScopeSkeletonDatabase(
+  sqlitePath: string,
+  packageIds: string[],
+): PreparedViewDatabase {
+  const db = new Database(":memory:");
+  initOutputTables(db);
+  const source = new Database(sqlitePath, { readonly: true });
+  try {
+    const insertCombo = db.prepare(
+      "INSERT OR REPLACE INTO out_combos (id, name, type, parent_id, color, radius, collapsed, display_name, git_status, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    const packages = new Set(
+      packageIds.map((id) => id.replace(/^package:/, "")),
+    );
+    const files = source
+      .prepare("SELECT id, package_id FROM files")
+      .all() as { id: number; package_id: string | null }[];
+    const filePackages = new Map(
+      files.map((file) => [file.id, file.package_id]),
+    );
+    const packageRows = source.prepare("SELECT id FROM packages").all() as {
+      id: string;
+    }[];
+    const defaultPackageId =
+      packageRows.length === 1 ? packageRows[0].id : undefined;
+    const scopes = source
+      .prepare(
+        `SELECT s.id, s.file_id FROM scopes s
+         LEFT JOIN scopes p ON p.id = s.parent_id
+         WHERE s.kind != 'module'
+           AND (s.parent_id IS NULL OR p.kind = 'module')`,
+      )
+      .all() as { id: string; file_id: number }[];
+    for (const scope of scopes) {
+      const packageId =
+        filePackages.get(scope.file_id) ?? defaultPackageId;
+      if (!packageId || !packages.has(packageId)) continue;
+      insertCombo.run(
+        scope.id,
+        scope.id,
+        "scope",
+        `package:${packageId}`,
+        null,
+        18,
+        1,
+        scope.id,
+        null,
+        null,
+      );
+    }
+  } finally {
+    source.close();
+  }
+
+  return {
+    db,
+    effectiveCacheDbPath: sqlitePath,
+    cleanup: () => db.close(),
+  };
+}
+
 function buildLazySkeletonDatabase(
   sqlitePath: string,
   projectRoot: string,
@@ -1114,13 +1175,25 @@ export async function generateGraphView(
   } = options;
 
   const stages: ViewGenerationStage[] = [];
-  const lazySkeleton = !!lazy && (!expandedIds || expandedIds.length === 0);
+  const expanded = expandedIds ?? [];
+  const lazySkeleton = !!lazy && expanded.length === 0;
+  const lazyPackageExpansion =
+    !!lazy &&
+    !lazySkeleton &&
+    expanded.some((id) => id.startsWith("package:")) &&
+    !expanded.some(
+      (id) => !id.startsWith("package:") && !id.startsWith("entrypoint:"),
+    );
+  const lazyFastPath = lazySkeleton || lazyPackageExpansion;
+  const scopeExpandedIds = expanded.filter(
+    (id) => !id.startsWith("package:") && !id.startsWith("entrypoint:"),
+  );
 
   let extensionLoad: { endMs: number; detail: string } = {
     endMs: 0,
-    detail: "skipped (lazy skeleton)",
+    detail: "skipped (lazy fast path)",
   };
-  if (!lazySkeleton) {
+  if (!lazyFastPath) {
     extensionLoad = await loadProjectExtensions(projectRoot);
   }
   stages.push({
@@ -1132,7 +1205,7 @@ export async function generateGraphView(
     detail: extensionLoad.detail,
   });
 
-  const tasks = lazySkeleton ? [] : getTasksForView(viewType);
+  const tasks = lazyFastPath ? [] : getTasksForView(viewType);
   console.log(`Generating view "${viewType}" for ${projectRoot}. Found ${tasks.length} tasks.`);
 
   let primary: PreparedViewDatabase;
@@ -1143,6 +1216,20 @@ export async function generateGraphView(
     stages.push({
       id: "view:lazy-skeleton",
       name: "Build lazy skeleton",
+      startMs: performance.now() - durationMs,
+      endMs: performance.now(),
+      parentId: "worker:view-compute",
+    });
+  } else if (lazyPackageExpansion && sqlitePath) {
+    const skeletonStartedAt = performance.now();
+    primary = buildLazyScopeSkeletonDatabase(
+      sqlitePath,
+      expanded.filter((id) => id.startsWith("package:")),
+    );
+    const durationMs = performance.now() - skeletonStartedAt;
+    stages.push({
+      id: "view:lazy-scopes",
+      name: "Build lazy scope skeleton",
       startMs: performance.now() - durationMs,
       endMs: performance.now(),
       parentId: "worker:view-compute",
@@ -1163,12 +1250,14 @@ export async function generateGraphView(
   }
 
   let baseline: PreparedViewDatabase | undefined;
+  const effectiveExpandedIds =
+    scopeExpandedIds.length > 0 ? scopeExpandedIds : expandedIds;
 
   try {
     let cursorMs = extensionLoad.endMs;
 
     for (const task of tasks) {
-      if (lazySkeleton) break;
+      if (lazyFastPath) break;
       const taskStartedAt = performance.now();
       try {
         if (task.runSqlite) {
@@ -1182,7 +1271,7 @@ export async function generateGraphView(
             viewType,
             primary.effectiveCacheDbPath,
             lazy,
-            expandedIds,
+            effectiveExpandedIds,
           );
         } else if (task.run) {
           // Legacy run() path — pass the live db via context.
@@ -1296,7 +1385,7 @@ export async function generateGraphView(
       }
     }
 
-    if (!lazySkeleton && gitComparisonEnabled && compareSqlitePath) {
+    if (!lazyFastPath && gitComparisonEnabled && compareSqlitePath) {
       const compareStartedAt = performance.now();
       baseline = await prepareViewDatabase(
         compareSqlitePath,
@@ -1314,7 +1403,7 @@ export async function generateGraphView(
             viewType,
             baseline.effectiveCacheDbPath,
             lazy,
-            expandedIds,
+            effectiveExpandedIds,
           );
           continue;
         }
