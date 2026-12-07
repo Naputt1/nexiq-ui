@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type GraphViewResult, type GraphViewTask } from "@nexiq/extension-sdk";
 import { getTasksForView } from "../src/views/registry";
 
-const { mockReadGraphSnapshotFromSqlite, mockOpenUnifiedDatabase } = vi.hoisted(
-  () => ({
+const { mockReadGraphSnapshotFromSqlite, mockOpenUnifiedDatabase, mockExecSync } =
+  vi.hoisted(() => ({
     mockReadGraphSnapshotFromSqlite: vi.fn(),
     mockOpenUnifiedDatabase: vi.fn(),
-  }),
-);
+    mockExecSync: vi.fn(),
+  }));
+
+vi.mock("node:child_process", () => ({
+  execSync: mockExecSync,
+}));
 
 vi.mock("./graph-snapshot-db", () => ({
   readGraphSnapshotFromSqlite: mockReadGraphSnapshotFromSqlite,
@@ -51,10 +55,34 @@ describe("view-generator", () => {
   beforeEach(() => {
     mockReadGraphSnapshotFromSqlite.mockReset();
     mockOpenUnifiedDatabase.mockReset();
+    mockExecSync.mockReset();
     mockOpenUnifiedDatabase.mockReturnValue({
       prepare: vi.fn().mockReturnValue({ all: vi.fn().mockReturnValue([]) }),
       close: vi.fn(),
     });
+  });
+
+  it("skips global CLI discovery when only built-in extensions are used", async () => {
+    mockReadGraphSnapshotFromSqlite.mockReturnValue({
+      packages: [],
+      package_dependencies: [],
+      files: [],
+      entities: [],
+      scopes: [],
+      symbols: [],
+      renders: [],
+      exports: [],
+      relations: [],
+      uiState: {},
+    });
+
+    await generateGraphView({
+      sqlitePath: "/tmp/test.sqlite",
+      projectRoot: "/repo",
+      view: "component",
+    });
+
+    expect(mockExecSync).not.toHaveBeenCalled();
   });
 
   it("generates graph view for sqlite-backed generation", async () => {
