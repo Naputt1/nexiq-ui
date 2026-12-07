@@ -215,6 +215,12 @@ describe("view-generator", () => {
   });
 
   it("runs lazy component scope expansion through the lazy task hook", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexiq-view-"));
+    tempDir = dir;
+    const lazyDbPath = path.join(dir, "lazy.sqlite");
+    const lazyDb = new Database(lazyDbPath);
+    createAnalysisSourceTables(lazyDb);
+    lazyDb.close();
     const runLazySqlite = vi.fn().mockResolvedValue(undefined);
     const runSqlite = vi.fn().mockResolvedValue(undefined);
     vi.mocked(getTasksForView).mockReturnValueOnce([
@@ -222,7 +228,7 @@ describe("view-generator", () => {
     ] as unknown as GraphViewTask[]);
 
     await generateGraphView({
-      sqlitePath: "/tmp/test.sqlite",
+      sqlitePath: lazyDbPath,
       projectRoot: "/repo",
       view: "component",
       lazy: true,
@@ -233,7 +239,7 @@ describe("view-generator", () => {
     expect(runLazySqlite.mock.calls[0]?.[0]).toMatchObject({
       lazy: true,
       expandedIds: ["scope:block:abc"],
-      sourceDbPath: "/tmp/test.sqlite",
+      sourceDbPath: lazyDbPath,
     });
     expect(runSqlite).not.toHaveBeenCalled();
   });

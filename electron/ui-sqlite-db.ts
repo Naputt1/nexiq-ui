@@ -57,12 +57,24 @@ export class UISqliteDB extends SqliteDB {
           collapsed_radius: state.collapsedRadius ?? null,
           expanded_radius: state.expandedRadius ?? null,
           is_layout_calculated: state.isLayoutCalculated ? 1 : 0,
-          collapsed: state.collapsed ? 1 : 0,
+          collapsed:
+            state.collapsed == null ? null : state.collapsed ? 1 : 0,
         });
       }
     });
 
     transaction(positions);
+
+    const hasPrefixedIds = Object.keys(positions).some((id) =>
+      id.startsWith("workspace:"),
+    );
+    if (!hasPrefixedIds) {
+      this.db
+        .prepare(
+          "DELETE FROM ui_state WHERE view_name = ? AND id LIKE 'workspace:%'",
+        )
+        .run(viewName);
+    }
   }
 
   public getUIState(viewName: string): UIStateMap {
@@ -79,7 +91,7 @@ export class UISqliteDB extends SqliteDB {
         collapsedRadius: row.collapsed_radius ?? undefined,
         expandedRadius: row.expanded_radius ?? undefined,
         isLayoutCalculated: !!row.is_layout_calculated,
-        collapsed: !!row.collapsed,
+        collapsed: row.collapsed == null ? undefined : !!row.collapsed,
       };
     }
 

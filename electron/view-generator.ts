@@ -662,6 +662,14 @@ async function runLazyTaskInProcess(
   expandedIds: string[],
 ): Promise<void> {
   if (!task.runLazySqlite) return;
+  if (cacheDbPath) {
+    const source = new Database(cacheDbPath, { readonly: true });
+    try {
+      assertAnalysisSourceSchema(source, "main");
+    } finally {
+      source.close();
+    }
+  }
   const resultBuf = await task.runLazySqlite({
     db,
     projectRoot,
