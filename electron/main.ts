@@ -432,6 +432,7 @@ async function requestBackend<K extends BackendMessageType>(
 }
 
 import type { AppStateData, GlobalSettings } from "./types";
+import { ANALYSIS_SCHEMA_VERSION } from "@nexiq/shared";
 import type {
   DatabaseData,
   GitStatus,
@@ -632,6 +633,7 @@ function getViewResultKey(args: GenerateViewRequest) {
     view: args.view,
     lazy: args.lazy ?? false,
     expandedIds: args.expandedIds ? [...args.expandedIds].sort() : null,
+    analysisSchemaVersion: ANALYSIS_SCHEMA_VERSION,
   });
 }
 

@@ -16,7 +16,11 @@ import {
   type OutDetail,
 } from "@nexiq/extension-sdk";
 import { type OutNode } from "@nexiq/extension-sdk";
-import { FlatBuffers as FB } from "@nexiq/shared";
+import {
+  assertAnalysisSourceSchema,
+  createAnalysisSourceTables,
+  FlatBuffers as FB,
+} from "@nexiq/shared";
 import { type GraphViewType, type WorkspacePackageRow } from "@nexiq/shared";
 
 import {
@@ -33,92 +37,6 @@ import type {
   TaskContext,
   ViewGenerationStage,
 } from "../src/views/types";
-
-/**
- * Standard analysis schema tables to be aggregated in memory.
- * Includes all columns to ensure compatibility with native tasks.
- */
-function initDataTables(db: Database.Database) {
-  db.exec(`
-    CREATE TABLE IF NOT EXISTS packages (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      version TEXT,
-      path TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS files (
-      id INTEGER PRIMARY KEY,
-      path TEXT UNIQUE NOT NULL,
-      package_id TEXT,
-      hash TEXT NOT NULL,
-      fingerprint TEXT NOT NULL,
-      default_export TEXT,
-      star_exports_json TEXT,
-      entry_point TEXT
-    );
-    CREATE TABLE IF NOT EXISTS scopes (
-      id TEXT PRIMARY KEY,
-      file_id INTEGER NOT NULL,
-      parent_id TEXT,
-      kind TEXT NOT NULL,
-      entity_id TEXT,
-      data_json TEXT
-    );
-    CREATE TABLE IF NOT EXISTS entities (
-      id TEXT PRIMARY KEY,
-      scope_id TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      name TEXT,
-      type TEXT,
-      line INTEGER,
-      column INTEGER,
-      end_line INTEGER,
-      end_column INTEGER,
-      declaration_kind TEXT,
-      data_json TEXT
-    );
-    CREATE TABLE IF NOT EXISTS symbols (
-      id TEXT PRIMARY KEY,
-      entity_id TEXT NOT NULL,
-      scope_id TEXT NOT NULL,
-      name TEXT NOT NULL,
-      path TEXT,
-      is_alias BOOLEAN DEFAULT 0,
-      has_default BOOLEAN DEFAULT 0,
-      data_json TEXT
-    );
-    CREATE TABLE IF NOT EXISTS renders (
-      id TEXT PRIMARY KEY,
-      file_id INTEGER NOT NULL,
-      parent_entity_id TEXT NOT NULL,
-      parent_render_id TEXT,
-      render_index INTEGER NOT NULL,
-      tag TEXT NOT NULL,
-      symbol_id TEXT,
-      line INTEGER,
-      column INTEGER,
-      kind TEXT NOT NULL,
-      data_json TEXT
-    );
-    CREATE TABLE IF NOT EXISTS exports (
-      id TEXT PRIMARY KEY,
-      scope_id TEXT NOT NULL,
-      symbol_id TEXT,
-      entity_id TEXT,
-      name TEXT,
-      is_default BOOLEAN DEFAULT 0
-    );
-    CREATE TABLE IF NOT EXISTS relations (
-      from_id TEXT NOT NULL,
-      to_id TEXT NOT NULL,
-      kind TEXT NOT NULL,
-      line INTEGER,
-      column INTEGER,
-      data_json TEXT,
-      PRIMARY KEY (from_id, to_id, kind, line, column)
-    );
-  `);
-}
 
 /**
  * Aggregates distributed package SQLite data into the shared in-memory database
@@ -140,7 +58,7 @@ async function aggregateMonorepoData(
 
   if (!tableExists("workspace_packages")) return;
 
-  initDataTables(db);
+  createAnalysisSourceTables(db);
 
   const workspacePackages = db
     .prepare<[], WorkspacePackageRow>("SELECT * FROM source.workspace_packages")
@@ -170,19 +88,21 @@ async function aggregateMonorepoData(
     const pkgRelPath = pkg.path.replace(/^\/+/, "").replace(/\/+$/, "");
 
     try {
+      assertAnalysisSourceSchema(db, `pkg_${i}`);
       // Merge tables with offset remapping and ID prefixing
       db.exec(`
         INSERT OR IGNORE INTO main.packages (id, name, version, path)
         SELECT '${pkgId}', name, version, path FROM pkg_${i}.packages;
 
-        INSERT OR IGNORE INTO main.files (id, path, package_id, hash, fingerprint, default_export, star_exports_json)
+        INSERT OR IGNORE INTO main.files (id, path, package_id, hash, fingerprint, default_export, star_exports_json, entry_point)
         SELECT id + ${offset}, 
                '/${pkgRelPath}' || CASE WHEN path LIKE '/%' THEN path ELSE '/' || path END, 
-               '${pkgId}', hash, fingerprint, default_export, star_exports_json FROM pkg_${i}.files;
+               '${pkgId}', hash, fingerprint, default_export, star_exports_json, entry_point FROM pkg_${i}.files;
 
-        INSERT OR IGNORE INTO main.scopes (id, file_id, parent_id, kind, entity_id, data_json)
+        INSERT OR IGNORE INTO main.scopes (id, file_id, parent_id, parent_ref, kind, entity_id, data_json)
         SELECT '${prefix}' || id, file_id + ${offset}, 
                CASE WHEN parent_id IS NOT NULL THEN '${prefix}' || parent_id ELSE NULL END, 
+               CASE WHEN parent_ref IS NOT NULL THEN '${prefix}' || parent_ref ELSE NULL END,
                kind, 
                CASE WHEN entity_id IS NOT NULL THEN '${prefix}' || entity_id ELSE NULL END, 
                data_json FROM pkg_${i}.scopes;
@@ -200,18 +120,22 @@ async function aggregateMonorepoData(
                CASE WHEN symbol_id IS NOT NULL THEN '${prefix}' || symbol_id ELSE NULL END, 
                line, column, kind, data_json FROM pkg_${i}.renders;
 
-        INSERT OR IGNORE INTO main.exports (id, scope_id, symbol_id, entity_id, name, is_default)
+        INSERT OR IGNORE INTO main.exports (id, scope_id, symbol_id, entity_id, name, is_default, export_kind)
         SELECT '${prefix}' || id, '${prefix}' || scope_id, 
                CASE WHEN symbol_id IS NOT NULL THEN '${prefix}' || symbol_id ELSE NULL END, 
                CASE WHEN entity_id IS NOT NULL THEN '${prefix}' || entity_id ELSE NULL END, 
-               name, is_default FROM pkg_${i}.exports;
+               name, is_default, export_kind FROM pkg_${i}.exports;
 
-        INSERT OR IGNORE INTO main.relations (from_id, to_id, kind, line, column, data_json)
-        SELECT CASE WHEN from_id LIKE 'symbol:%' OR from_id LIKE 'entity:%' OR from_id LIKE 'scope:%' THEN '${prefix}' || from_id ELSE from_id END,
+        INSERT OR IGNORE INTO main.relations (file_id, from_id, to_id, kind, line, column, data_json)
+        SELECT CASE WHEN file_id IS NULL THEN NULL ELSE file_id + ${offset} END,
+               CASE WHEN from_id LIKE 'symbol:%' OR from_id LIKE 'entity:%' OR from_id LIKE 'scope:%' THEN '${prefix}' || from_id ELSE from_id END,
                CASE WHEN to_id LIKE 'symbol:%' OR to_id LIKE 'entity:%' OR to_id LIKE 'scope:%' THEN '${prefix}' || to_id ELSE to_id END,
                kind, line, column, data_json FROM pkg_${i}.relations;
       `);
     } catch (err) {
+      if (err instanceof Error && err.message.startsWith("Analysis schema")) {
+        throw err;
+      }
       console.error(`Failed to merge package ${pkgId}:`, err);
     } finally {
       db.prepare(`DETACH DATABASE pkg_${i}`).run();
@@ -643,7 +567,7 @@ async function runTaskInProcess(
       .prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='files'")
       .get()
   ) {
-    initDataTables(db);
+    createAnalysisSourceTables(db);
     for (const tbl of [
       "packages",
       "files",
@@ -685,6 +609,8 @@ async function runTaskInProcess(
       }
     }
   }
+
+  assertAnalysisSourceSchema(db, "main");
 
   // Serialize the shared in-memory DB for native tasks (e.g. Rust) so they
   // can deserialize it directly instead of re-aggregating source data.
@@ -778,6 +704,12 @@ async function prepareViewDatabase(
     const workspacePackagesExist = schemaTables.some(
       (t) => t.name === "workspace_packages",
     );
+    if (
+      !workspacePackagesExist &&
+      schemaTables.some((t) => t.name === "files")
+    ) {
+      assertAnalysisSourceSchema(db, "source");
+    }
     const aggregatedTables = [
       "packages",
       "files",

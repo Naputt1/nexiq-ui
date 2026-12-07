@@ -1,5 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import Database from "better-sqlite3";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { type GraphViewResult, type GraphViewTask } from "@nexiq/extension-sdk";
+import { createAnalysisSourceTables } from "@nexiq/shared";
+import type { TaskContext } from "../src/views/types";
 import { getTasksForView } from "../src/views/registry";
 
 const { mockReadGraphSnapshotFromSqlite, mockOpenUnifiedDatabase, mockExecSync } =
@@ -52,6 +58,15 @@ vi.mock("../src/views/registry", () => ({
 import { generateGraphView, getSerializedViewRegistry } from "./view-generator";
 
 describe("view-generator", () => {
+  let tempDir: string | undefined;
+
+  afterEach(() => {
+    if (tempDir) {
+      fs.rmSync(tempDir, { recursive: true, force: true });
+      tempDir = undefined;
+    }
+  });
+
   beforeEach(() => {
     mockReadGraphSnapshotFromSqlite.mockReset();
     mockOpenUnifiedDatabase.mockReset();
@@ -256,6 +271,107 @@ describe("view-generator", () => {
     expect(run).toHaveBeenCalled();
     expect(result.result.nodes[0]?.id).toBe("route:layout");
     expect(result.result.combos).toHaveLength(0);
+  });
+
+  it("preserves contract columns when aggregating package databases", async () => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "nexiq-view-"));
+    const packageDbPath = path.join(tempDir, "package.sqlite");
+    const rootDbPath = path.join(tempDir, "root.sqlite");
+
+    const packageDb = new Database(packageDbPath);
+    createAnalysisSourceTables(packageDb);
+    packageDb
+      .prepare(
+        "INSERT INTO packages (id, name, version, path) VALUES ('app', 'app', '1.0.0', 'pkg')",
+      )
+      .run();
+    packageDb
+      .prepare(
+        "INSERT INTO files (id, path, package_id, hash, fingerprint) VALUES (1, '/src/App.tsx', 'app', 'h', 'f')",
+      )
+      .run();
+    packageDb
+      .prepare(
+        "INSERT INTO scopes (id, file_id, parent_ref, kind) VALUES ('scope:block:a', 1, 'scope:block:parent', 'function')",
+      )
+      .run();
+    packageDb
+      .prepare(
+        "INSERT INTO exports (id, scope_id, name, is_default, export_kind) VALUES ('export:1', 'scope:block:a', 'thing', 0, 'named')",
+      )
+      .run();
+    packageDb
+      .prepare(
+        "INSERT INTO relations (file_id, from_id, to_id, kind, line, column) VALUES (1, 'symbol:1', 'symbol:2', 'imports', 1, 2)",
+      )
+      .run();
+    packageDb.close();
+
+    const rootDb = new Database(rootDbPath);
+    rootDb.exec(`
+      CREATE TABLE workspace_packages (
+        package_id TEXT PRIMARY KEY,
+        path TEXT NOT NULL,
+        db_path TEXT NOT NULL,
+        name TEXT NOT NULL,
+        version TEXT NOT NULL
+      )
+    `);
+    rootDb
+      .prepare(
+        "INSERT INTO workspace_packages (package_id, path, db_path, name, version) VALUES ('app', 'pkg', ?, 'app', '1.0.0')",
+      )
+      .run(packageDbPath);
+    rootDb.close();
+
+    mockOpenUnifiedDatabase.mockImplementation(
+      (sqlitePath: string) => new Database(sqlitePath, { readonly: true }),
+    );
+
+    let aggregated:
+      | {
+          parentRef: string | null;
+          exportKind: string | null;
+          relationFileId: number | null;
+        }
+      | undefined;
+    const runSqlite = vi.fn(async (context: TaskContext) => {
+      const scope = context.db
+        .prepare(
+          "SELECT parent_ref FROM scopes WHERE id = 'workspace:app:scope:block:a'",
+        )
+        .get() as { parent_ref: string | null } | undefined;
+      const exported = context.db
+        .prepare(
+          "SELECT export_kind FROM exports WHERE id = 'workspace:app:export:1'",
+        )
+        .get() as { export_kind: string | null } | undefined;
+      const relation = context.db
+        .prepare(
+          "SELECT file_id FROM relations WHERE from_id = 'workspace:app:symbol:1'",
+        )
+        .get() as { file_id: number | null } | undefined;
+      aggregated = {
+        parentRef: scope?.parent_ref ?? null,
+        exportKind: exported?.export_kind ?? null,
+        relationFileId: relation?.file_id ?? null,
+      };
+    });
+    vi.mocked(getTasksForView).mockReturnValueOnce([
+      { id: "contract-task", priority: 1, runSqlite },
+    ] as unknown as GraphViewTask[]);
+
+    await generateGraphView({
+      sqlitePath: rootDbPath,
+      projectRoot: tempDir,
+      view: "component",
+    });
+
+    expect(aggregated).toEqual({
+      parentRef: "workspace:app:scope:block:parent",
+      exportKind: "named",
+      relationFileId: 1_000_001,
+    });
   });
 
   it("preserves appearanceOverride in nodes", async () => {
