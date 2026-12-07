@@ -1176,9 +1176,10 @@ export async function generateGraphView(
 
   const stages: ViewGenerationStage[] = [];
   const expanded = expandedIds ?? [];
-  const lazySkeleton = !!lazy && expanded.length === 0;
+  const lazyComponent = !!lazy && viewType === "component";
+  const lazySkeleton = lazyComponent && expanded.length === 0;
   const lazyPackageExpansion =
-    !!lazy &&
+    lazyComponent &&
     !lazySkeleton &&
     expanded.some((id) => id.startsWith("package:")) &&
     !expanded.some(
@@ -1250,8 +1251,11 @@ export async function generateGraphView(
   }
 
   let baseline: PreparedViewDatabase | undefined;
-  const effectiveExpandedIds =
-    scopeExpandedIds.length > 0 ? scopeExpandedIds : expandedIds;
+  const effectiveExpandedIds = lazyComponent
+    ? scopeExpandedIds.length > 0
+      ? scopeExpandedIds
+      : expandedIds
+    : undefined;
 
   try {
     let cursorMs = extensionLoad.endMs;
@@ -1270,7 +1274,7 @@ export async function generateGraphView(
             analysisPaths,
             viewType,
             primary.effectiveCacheDbPath,
-            lazy,
+            lazyComponent,
             effectiveExpandedIds,
           );
         } else if (task.run) {
@@ -1402,7 +1406,7 @@ export async function generateGraphView(
             analysisPaths,
             viewType,
             baseline.effectiveCacheDbPath,
-            lazy,
+            lazyComponent,
             effectiveExpandedIds,
           );
           continue;

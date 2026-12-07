@@ -225,7 +225,8 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
           .map(([id]) => id)
           .slice(0, 50);
         loadedExpandedIdsRef.current = new Set();
-        pendingRestoredExpansionsRef.current = restoredExpandedIds;
+        pendingRestoredExpansionsRef.current =
+          view === "component" ? restoredExpandedIds : [];
         const resolvedAnalysisPath =
           targetPath === projectPath ? undefined : targetPath;
         const snapshotKey = getGraphSnapshotKey(
@@ -247,8 +248,8 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
           profilerRunId,
           profilerLogicalKey: logicalKey,
           gitComparisonEnabled,
-          lazy: true,
-          expandedIds: [],
+          lazy: view === "component",
+          expandedIds: view === "component" ? [] : undefined,
         };
         const resultHandle = options?.refreshHandle
           ? await (async () => {
@@ -344,6 +345,7 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
 
   const requestComboExpansions = useCallback(
     async (ids: string[]) => {
+      if (view !== "component") return;
       const scopeIds = new Set<string>();
       const packageIds = new Set<string>();
       for (const id of ids) {
@@ -374,8 +376,8 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
         subProject: subPath,
         subPath,
         gitComparisonEnabled,
-        lazy: true,
-        expandedIds: requestIds,
+        lazy: view === "component",
+        expandedIds: view === "component" ? requestIds : undefined,
       };
 
       try {
@@ -408,7 +410,7 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
   }, [graph, requestComboExpansions]);
 
   useEffect(() => {
-    if (!graphViewBuffer) return;
+    if (view !== "component" || !graphViewBuffer) return;
     const ids = pendingRestoredExpansionsRef.current;
     if (ids.length === 0) return;
     const timer = setTimeout(() => {
@@ -419,7 +421,7 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
       }
     }, 200);
     return () => clearTimeout(timer);
-  }, [graphViewBuffer, graph, requestComboExpansions]);
+  }, [graphViewBuffer, graph, requestComboExpansions, view]);
 
   useEffect(() => {
     graph.setProfileRunId(activeProfileRunId);

@@ -136,6 +136,76 @@ describe("view-generator", () => {
     });
   });
 
+  it("runs view tasks for non-component lazy requests", async () => {
+    const run = vi.fn(
+      (res: GraphViewResult): GraphViewResult => ({
+        ...res,
+        nodes: [{ id: "route:root", name: "Root", radius: 22 }],
+      }),
+    );
+    vi.mocked(getTasksForView).mockReturnValueOnce([
+      { id: "router-task", priority: 1, run },
+    ] as GraphViewTask[]);
+
+    const result = await generateGraphView({
+      projectRoot: "/repo",
+      view: "router",
+      lazy: true,
+      expandedIds: [],
+      snapshotData: {
+        packages: [],
+        package_dependencies: [],
+        files: [],
+        entities: [],
+        scopes: [],
+        symbols: [],
+        renders: [],
+        exports: [],
+        relations: [],
+        uiState: {},
+      },
+    });
+
+    expect(run).toHaveBeenCalled();
+    expect(result.result.nodes[0]?.id).toBe("route:root");
+    expect(result.result.combos).toHaveLength(0);
+  });
+
+  it("runs view tasks for non-component package expansion", async () => {
+    const run = vi.fn(
+      (res: GraphViewResult): GraphViewResult => ({
+        ...res,
+        nodes: [{ id: "route:layout", name: "Layout", radius: 18 }],
+      }),
+    );
+    vi.mocked(getTasksForView).mockReturnValueOnce([
+      { id: "router-task", priority: 1, run },
+    ] as GraphViewTask[]);
+
+    const result = await generateGraphView({
+      projectRoot: "/repo",
+      view: "router",
+      lazy: true,
+      expandedIds: ["package:app"],
+      snapshotData: {
+        packages: [],
+        package_dependencies: [],
+        files: [],
+        entities: [],
+        scopes: [],
+        symbols: [],
+        renders: [],
+        exports: [],
+        relations: [],
+        uiState: {},
+      },
+    });
+
+    expect(run).toHaveBeenCalled();
+    expect(result.result.nodes[0]?.id).toBe("route:layout");
+    expect(result.result.combos).toHaveLength(0);
+  });
+
   it("preserves appearanceOverride in nodes", async () => {
     vi.mocked(getTasksForView).mockReturnValue([
       {
