@@ -630,6 +630,8 @@ function getViewResultKey(args: GenerateViewRequest) {
     subProject: args.subProject ?? args.subPath ?? null,
     subPath: args.subProject ?? args.subPath ?? null,
     view: args.view,
+    lazy: args.lazy ?? false,
+    expandedIds: args.expandedIds ? [...args.expandedIds].sort() : null,
   });
 }
 
@@ -792,6 +794,8 @@ async function openInlineLargeData(
       subPath: args.subProject || args.subPath,
       refreshHandle: args.refreshHandle,
       gitComparisonEnabled: args.gitComparisonEnabled,
+      lazy: args.lazy,
+      expandedIds: args.expandedIds,
     };
     const key = getViewResultKey(request);
     const cached = inlineLargeDataHandles.get(
@@ -878,6 +882,8 @@ async function openInlineLargeData(
         sqlitePath,
         compareSqlitePath,
         gitComparisonEnabled: args.gitComparisonEnabled,
+        lazy: args.lazy,
+        expandedIds: args.expandedIds,
       },
     );
     const encoded = payload.encoded;
@@ -1473,6 +1479,8 @@ ipcMain.handle(
       subPath: args.subPath,
       view: args.view,
       refreshHandle: args.refreshHandle,
+      lazy: args.lazy,
+      expandedIds: args.expandedIds,
     });
   },
 );
@@ -1665,6 +1673,8 @@ ipcMain.handle(
             subPath: args.subPath,
             view: args.view!,
             refreshHandle: args.refreshHandle,
+            lazy: args.lazy,
+            expandedIds: args.expandedIds,
           });
     const cached = inlineLargeDataHandles.get(
       getInlineHandleId(args.kind, key),

@@ -20,6 +20,8 @@ export type GenerateViewRequest = {
   profilerLogicalKey?: string;
   gitComparisonEnabled?: boolean;
   compareSqlitePath?: string;
+  lazy?: boolean;
+  expandedIds?: string[];
 };
 
 export interface ViewGenerationStage {

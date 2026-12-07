@@ -148,6 +148,11 @@ export class GraphData {
   private draggingId: string | null = null;
   public locked = true;
   private focusedId: string | null = null;
+  public onComboExpand?: (id: string) => void;
+
+  public setOnComboExpand(callback?: (id: string) => void) {
+    this.onComboExpand = callback;
+  }
 
   public lastModified: number = Date.now();
   private cachedAbsolutePositions: Map<string, { x: number; y: number }> =
@@ -416,6 +421,15 @@ export class GraphData {
       this.addCombos(result.combos);
       this.addNodes(result.nodes);
       this.addEdges(result.edges);
+    });
+  }
+
+  public mergeDataFromViewBuffer(viewBuffer: GraphViewBufferView) {
+    this.batch(() => {
+      const result = viewBuffer.materialize();
+      this.addCombos(result.combos, false);
+      this.addNodes(result.nodes, false);
+      this.addEdges(result.edges, false);
     });
   }
 
@@ -861,8 +875,10 @@ export class GraphData {
     }
   }
 
-  public addNodes(nodes: GraphNodeData[]) {
-    this.nodes.clear();
+  public addNodes(nodes: GraphNodeData[], clear = true) {
+    if (clear) {
+      this.nodes.clear();
+    }
     for (const n of nodes) {
       if (n.combo == null) {
         this.nodes.set(
@@ -976,9 +992,11 @@ export class GraphData {
     }
   }
 
-  public addEdges(edges: GraphArrowData[]) {
-    this.edges.clear();
-    this.edgeParentMap.clear();
+  public addEdges(edges: GraphArrowData[], clear = true) {
+    if (clear) {
+      this.edges.clear();
+      this.edgeParentMap.clear();
+    }
     const edgeIdsToUpdate: string[] = [];
     for (const e of edges) {
       this.addEdgeId(e.source, e.id);
@@ -1021,7 +1039,7 @@ export class GraphData {
     this.trigger({ type: "new-edges" });
   }
 
-  private getComboByID(id: string, i = 0): GraphCombo | undefined {
+  public getComboByID(id: string, i = 0): GraphCombo | undefined {
     if (i > 100) {
       console.error("getComboByID: recursion depth exceeded for ID", id);
       return undefined;
@@ -1164,8 +1182,10 @@ export class GraphData {
     }
   }
 
-  public addCombos(combos: GraphComboData[]) {
-    this.combos.clear();
+  public addCombos(combos: GraphComboData[], clear = true) {
+    if (clear) {
+      this.combos.clear();
+    }
     for (const c of combos) {
       if (c.combo == null) {
         const collapsedRadius =
@@ -1253,6 +1273,7 @@ export class GraphData {
     });
 
     if (!combo.collapsed) {
+      this.onComboExpand?.(id);
       // Ensure children of this combo are laid out so we know its expanded size
       this.calculateComboChildrenLayout(id, false);
     }

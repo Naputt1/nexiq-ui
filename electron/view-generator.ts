@@ -562,6 +562,98 @@ export function getRegisteredNodeTypes(): Record<string, NodeAppearance> {
  * This avoids spawning a worker and eliminates serialize/deserialize round-trips
  * between tasks, so all tasks share the same mutable Database instance.
  */
+function buildLazySkeletonDatabase(
+  sqlitePath: string,
+  projectRoot: string,
+  analysisPaths?: string[],
+): PreparedViewDatabase {
+  const db = new Database(":memory:");
+  initOutputTables(db);
+  const source = new Database(sqlitePath, { readonly: true });
+  let workspaceSource: Database.Database | undefined;
+  try {
+    const insertCombo = db.prepare(
+      "INSERT OR REPLACE INTO out_combos (id, name, type, parent_id, color, radius, collapsed, display_name, git_status, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    );
+    const hasWorkspacePackages = source
+      .prepare(
+        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'workspace_packages'",
+      )
+      .get() as { present: number } | undefined;
+    const workspacePath = path.join(projectRoot, ".nexiq", "workspace.sqlite");
+    if (!hasWorkspacePackages && fs.existsSync(workspacePath)) {
+      const candidate = new Database(workspacePath, { readonly: true });
+      const candidateHasPackages = candidate
+        .prepare(
+          "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'workspace_packages'",
+        )
+        .get() as { present: number } | undefined;
+      if (candidateHasPackages) {
+        workspaceSource = candidate;
+      } else {
+        candidate.close();
+      }
+    }
+
+    const packageSource = hasWorkspacePackages ? source : workspaceSource;
+    if (packageSource) {
+      const rows = packageSource
+        .prepare("SELECT package_id, path FROM workspace_packages")
+        .all() as { package_id: string; path: string }[];
+      const selected =
+        analysisPaths && analysisPaths.length > 0
+          ? rows.filter((row) => analysisPaths.includes(row.path))
+          : rows;
+      for (const row of selected) {
+        insertCombo.run(
+          `package:${row.package_id}`,
+          row.package_id,
+          "package",
+          null,
+          null,
+          24,
+          1,
+          row.package_id,
+          null,
+          null,
+        );
+      }
+    } else {
+      const scopes = source
+        .prepare(
+          `SELECT s.id FROM scopes s
+           LEFT JOIN scopes p ON p.id = s.parent_id
+           WHERE s.kind != 'module'
+             AND (s.parent_id IS NULL OR p.kind = 'module')`,
+        )
+        .all() as { id: string }[];
+      for (const scope of scopes) {
+        insertCombo.run(
+          scope.id,
+          scope.id,
+          "scope",
+          null,
+          null,
+          18,
+          1,
+          scope.id,
+          null,
+          null,
+        );
+      }
+    }
+  } finally {
+    source.close();
+    workspaceSource?.close();
+  }
+
+  return {
+    db,
+    effectiveCacheDbPath: sqlitePath,
+    cleanup: () => db.close(),
+  };
+}
+
 async function runTaskInProcess(
   task: GraphViewTask,
   db: Database.Database,
@@ -569,6 +661,8 @@ async function runTaskInProcess(
   analysisPaths: string[] | undefined,
   viewType: GraphViewType,
   cacheDbPath?: string,
+  lazy?: boolean,
+  expandedIds?: string[],
 ): Promise<void> {
   if (!task.runSqlite) {
     throw new Error(`Task ${task.id} does not implement runSqlite`);
@@ -579,6 +673,8 @@ async function runTaskInProcess(
     analysisPaths,
     viewType,
     cacheDbPath,
+    lazy,
+    expandedIds,
   };
 
   // Materialize source tables if they only exist as TEMP VIEWs
@@ -606,10 +702,26 @@ async function runTaskInProcess(
           )
           .get(tbl)
       ) {
-        try {
-          db.exec(`INSERT OR IGNORE INTO main.${tbl} SELECT * FROM "${tbl}"`);
-        } catch {
-          // Schema mismatch — source table may have different columns; skip
+        const sourceColumns = (
+          db.prepare(`PRAGMA table_info("${tbl}")`).all() as {
+            name: string;
+          }[]
+        ).map((column) => column.name);
+        const targetColumns = new Set(
+          (
+            db.prepare(`PRAGMA main.table_info("${tbl}")`).all() as {
+              name: string;
+            }[]
+          ).map((column) => column.name),
+        );
+        const sharedColumns = sourceColumns.filter((column) =>
+          targetColumns.has(column),
+        );
+        if (sharedColumns.length > 0) {
+          const columns = sharedColumns.map((column) => `"${column}"`).join(", ");
+          db.exec(
+            `INSERT OR IGNORE INTO main.${tbl} (${columns}) SELECT ${columns} FROM "${tbl}"`,
+          );
         }
       }
     }
@@ -997,10 +1109,20 @@ export async function generateGraphView(
     analysisPaths,
     compareSqlitePath,
     gitComparisonEnabled,
+    lazy,
+    expandedIds,
   } = options;
 
   const stages: ViewGenerationStage[] = [];
-  const extensionLoad = await loadProjectExtensions(projectRoot);
+  const lazySkeleton = !!lazy && (!expandedIds || expandedIds.length === 0);
+
+  let extensionLoad: { endMs: number; detail: string } = {
+    endMs: 0,
+    detail: "skipped (lazy skeleton)",
+  };
+  if (!lazySkeleton) {
+    extensionLoad = await loadProjectExtensions(projectRoot);
+  }
   stages.push({
     id: "view:extensions",
     name: "Load project extensions",
@@ -1010,11 +1132,22 @@ export async function generateGraphView(
     detail: extensionLoad.detail,
   });
 
-  const tasks = getTasksForView(viewType);
+  const tasks = lazySkeleton ? [] : getTasksForView(viewType);
   console.log(`Generating view "${viewType}" for ${projectRoot}. Found ${tasks.length} tasks.`);
 
   let primary: PreparedViewDatabase;
-  if (sqlitePath) {
+  if (lazySkeleton && sqlitePath) {
+    const skeletonStartedAt = performance.now();
+    primary = buildLazySkeletonDatabase(sqlitePath, projectRoot, analysisPaths);
+    const durationMs = performance.now() - skeletonStartedAt;
+    stages.push({
+      id: "view:lazy-skeleton",
+      name: "Build lazy skeleton",
+      startMs: performance.now() - durationMs,
+      endMs: performance.now(),
+      parentId: "worker:view-compute",
+    });
+  } else if (sqlitePath) {
     primary = await prepareViewDatabase(sqlitePath, projectRoot, analysisPaths);
   } else if (snapshotData) {
     // For snapshot data, create an empty in-memory DB with output tables
@@ -1035,6 +1168,7 @@ export async function generateGraphView(
     let cursorMs = extensionLoad.endMs;
 
     for (const task of tasks) {
+      if (lazySkeleton) break;
       const taskStartedAt = performance.now();
       try {
         if (task.runSqlite) {
@@ -1047,6 +1181,8 @@ export async function generateGraphView(
             analysisPaths,
             viewType,
             primary.effectiveCacheDbPath,
+            lazy,
+            expandedIds,
           );
         } else if (task.run) {
           // Legacy run() path — pass the live db via context.
@@ -1160,7 +1296,7 @@ export async function generateGraphView(
       }
     }
 
-    if (gitComparisonEnabled && compareSqlitePath) {
+    if (!lazySkeleton && gitComparisonEnabled && compareSqlitePath) {
       const compareStartedAt = performance.now();
       baseline = await prepareViewDatabase(
         compareSqlitePath,
@@ -1177,6 +1313,8 @@ export async function generateGraphView(
             analysisPaths,
             viewType,
             baseline.effectiveCacheDbPath,
+            lazy,
+            expandedIds,
           );
           continue;
         }
