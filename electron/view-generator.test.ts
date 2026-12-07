@@ -2,12 +2,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { type GraphViewResult, type GraphViewTask } from "@nexiq/extension-sdk";
 import { getTasksForView } from "../src/views/registry";
 
-const { mockReadGraphSnapshotFromSqlite, mockOpenUnifiedDatabase } = vi.hoisted(
-  () => ({
+const { mockReadGraphSnapshotFromSqlite, mockOpenUnifiedDatabase, mockExecSync } =
+  vi.hoisted(() => ({
     mockReadGraphSnapshotFromSqlite: vi.fn(),
     mockOpenUnifiedDatabase: vi.fn(),
-  }),
-);
+    mockExecSync: vi.fn(),
+  }));
+
+vi.mock("node:child_process", () => ({
+  execSync: mockExecSync,
+}));
 
 vi.mock("./graph-snapshot-db", () => ({
   readGraphSnapshotFromSqlite: mockReadGraphSnapshotFromSqlite,
@@ -51,10 +55,34 @@ describe("view-generator", () => {
   beforeEach(() => {
     mockReadGraphSnapshotFromSqlite.mockReset();
     mockOpenUnifiedDatabase.mockReset();
+    mockExecSync.mockReset();
     mockOpenUnifiedDatabase.mockReturnValue({
       prepare: vi.fn().mockReturnValue({ all: vi.fn().mockReturnValue([]) }),
       close: vi.fn(),
     });
+  });
+
+  it("skips global CLI discovery when only built-in extensions are used", async () => {
+    mockReadGraphSnapshotFromSqlite.mockReturnValue({
+      packages: [],
+      package_dependencies: [],
+      files: [],
+      entities: [],
+      scopes: [],
+      symbols: [],
+      renders: [],
+      exports: [],
+      relations: [],
+      uiState: {},
+    });
+
+    await generateGraphView({
+      sqlitePath: "/tmp/test.sqlite",
+      projectRoot: "/repo",
+      view: "component",
+    });
+
+    expect(mockExecSync).not.toHaveBeenCalled();
   });
 
   it("generates graph view for sqlite-backed generation", async () => {
@@ -134,6 +162,100 @@ describe("view-generator", () => {
       id: "symbol:App",
       radius: 20,
     });
+  });
+
+  it("runs view tasks for non-component lazy requests", async () => {
+    const run = vi.fn(
+      (res: GraphViewResult): GraphViewResult => ({
+        ...res,
+        nodes: [{ id: "route:root", name: "Root", radius: 22 }],
+      }),
+    );
+    vi.mocked(getTasksForView).mockReturnValueOnce([
+      { id: "router-task", priority: 1, run },
+    ] as GraphViewTask[]);
+
+    const result = await generateGraphView({
+      projectRoot: "/repo",
+      view: "router",
+      lazy: true,
+      expandedIds: [],
+      snapshotData: {
+        packages: [],
+        package_dependencies: [],
+        files: [],
+        entities: [],
+        scopes: [],
+        symbols: [],
+        renders: [],
+        exports: [],
+        relations: [],
+        uiState: {},
+      },
+    });
+
+    expect(run).toHaveBeenCalled();
+    expect(result.result.nodes[0]?.id).toBe("route:root");
+    expect(result.result.combos).toHaveLength(0);
+  });
+
+  it("runs lazy component scope expansion through the lazy task hook", async () => {
+    const runLazySqlite = vi.fn().mockResolvedValue(undefined);
+    const runSqlite = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(getTasksForView).mockReturnValueOnce([
+      { id: "component-task", priority: 1, runLazySqlite, runSqlite },
+    ] as unknown as GraphViewTask[]);
+
+    await generateGraphView({
+      sqlitePath: "/tmp/test.sqlite",
+      projectRoot: "/repo",
+      view: "component",
+      lazy: true,
+      expandedIds: ["scope:block:abc"],
+    });
+
+    expect(runLazySqlite).toHaveBeenCalledTimes(1);
+    expect(runLazySqlite.mock.calls[0]?.[0]).toMatchObject({
+      lazy: true,
+      expandedIds: ["scope:block:abc"],
+      sourceDbPath: "/tmp/test.sqlite",
+    });
+    expect(runSqlite).not.toHaveBeenCalled();
+  });
+
+  it("runs view tasks for non-component package expansion", async () => {
+    const run = vi.fn(
+      (res: GraphViewResult): GraphViewResult => ({
+        ...res,
+        nodes: [{ id: "route:layout", name: "Layout", radius: 18 }],
+      }),
+    );
+    vi.mocked(getTasksForView).mockReturnValueOnce([
+      { id: "router-task", priority: 1, run },
+    ] as GraphViewTask[]);
+
+    const result = await generateGraphView({
+      projectRoot: "/repo",
+      view: "router",
+      lazy: true,
+      expandedIds: ["package:app"],
+      snapshotData: {
+        packages: [],
+        package_dependencies: [],
+        files: [],
+        entities: [],
+        scopes: [],
+        symbols: [],
+        renders: [],
+        exports: [],
+        relations: [],
+        uiState: {},
+      },
+    });
+
+    expect(run).toHaveBeenCalled();
+    expect(result.result.nodes[0]?.id).toBe("route:layout");
+    expect(result.result.combos).toHaveLength(0);
   });
 
   it("preserves appearanceOverride in nodes", async () => {

@@ -33,6 +33,8 @@ export interface LargeDataRequestArgs {
   profilerLogicalKey?: string;
   gitComparisonEnabled?: boolean;
   compareSqlitePath?: string;
+  lazy?: boolean;
+  expandedIds?: string[];
 }
 
 export interface GraphSnapshotData extends Pick<

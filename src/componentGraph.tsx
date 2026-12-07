@@ -155,6 +155,8 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
 
   const snapshotKeyRef = useRef<string | null>(null);
   const viewRequestIdRef = useRef(0);
+  const loadedExpandedIdsRef = useRef<Set<string>>(new Set());
+  const pendingRestoredExpansionsRef = useRef<string[]>([]);
   const activeProfileRunIdRef = useRef<string | null>(null);
 
   const graph = useGraph({
@@ -206,6 +208,25 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
       const requestStartedAt = performance.now();
 
       try {
+        const currentUIState =
+          graph.getAllCombos().length > 0 ? extractUIState(graph) : null;
+        const uiState =
+          currentUIState ??
+          (await window.ipcRenderer.invoke(
+            "get-graph-position",
+            projectPath,
+            view,
+          ));
+        const restoredExpandedIds = Object.entries(uiState ?? {})
+          .filter(
+            ([, value]) =>
+              (value as { collapsed?: boolean }).collapsed === false,
+          )
+          .map(([id]) => id)
+          .slice(0, 50);
+        loadedExpandedIdsRef.current = new Set();
+        pendingRestoredExpansionsRef.current =
+          view === "component" ? restoredExpandedIds : [];
         const resolvedAnalysisPath =
           targetPath === projectPath ? undefined : targetPath;
         const snapshotKey = getGraphSnapshotKey(
@@ -227,6 +248,8 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
           profilerRunId,
           profilerLogicalKey: logicalKey,
           gitComparisonEnabled,
+          lazy: view === "component",
+          expandedIds: view === "component" ? [] : undefined,
         };
         const resultHandle = options?.refreshHandle
           ? await (async () => {
@@ -280,14 +303,9 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
           m.initRendererExtensions(),
         );
 
-        // Fetch and apply UI state after graph buffer is set
-        window.ipcRenderer
-          .invoke("get-graph-position", projectPath, view)
-          .then((uiState) => {
-            if (uiState && Object.keys(uiState).length > 0) {
-              graph.applyUIState(uiState);
-            }
-          });
+        if (uiState && Object.keys(uiState).length > 0) {
+          setTimeout(() => graph.applyUIState(uiState), 0);
+        }
 
         const attachEndMs = performance.now() - requestStartedAt;
         useGraphProfilerStore.getState().mergeStages(profilerRunId, [
@@ -324,6 +342,86 @@ const ComponentGraph = ({ projectPath, subProject }: ComponentGraphProps) => {
       graph,
     ],
   );
+
+  const requestComboExpansions = useCallback(
+    async (ids: string[]) => {
+      if (view !== "component") return;
+      const scopeIds = new Set<string>();
+      const packageIds = new Set<string>();
+      for (const id of ids) {
+        if (loadedExpandedIdsRef.current.has(id)) continue;
+        let combo = graph.getComboByID(id);
+        while (combo) {
+          if (combo.type === "package") {
+            packageIds.add(combo.id);
+          } else if (combo.type !== "entry") {
+            scopeIds.add(combo.id);
+          }
+          combo = combo.parent ?? undefined;
+        }
+      }
+      const requestIds =
+        scopeIds.size > 0 ? Array.from(scopeIds) : Array.from(packageIds);
+      if (requestIds.length === 0) return;
+
+      const targetPath = selectedSubProjects[0] || projectPath;
+      const resolvedAnalysisPath =
+        targetPath === projectPath ? undefined : targetPath;
+      const request: GenerateViewRequest = {
+        view,
+        projectRoot: projectPath,
+        analysisPath: selectedCommit ? undefined : resolvedAnalysisPath,
+        analysisPaths: selectedCommit ? undefined : selectedSubProjects,
+        selectedCommit: selectedCommit ?? null,
+        subProject: subPath,
+        subPath,
+        gitComparisonEnabled,
+        lazy: view === "component",
+        expandedIds: view === "component" ? requestIds : undefined,
+      };
+
+      try {
+        const resultHandle = await openViewResultSnapshot(request);
+        const result = readViewResultData(resultHandle);
+        graph.mergeDataFromViewBuffer(result);
+        for (const id of ids) {
+          loadedExpandedIdsRef.current.add(id);
+        }
+      } catch (error) {
+        console.error("Failed to expand combo", error);
+      }
+    },
+    [
+      graph,
+      projectPath,
+      selectedSubProjects,
+      selectedCommit,
+      gitComparisonEnabled,
+      subPath,
+      view,
+    ],
+  );
+
+  useEffect(() => {
+    graph.setOnComboExpand((id) => {
+      void requestComboExpansions([id]);
+    });
+    return () => graph.setOnComboExpand(undefined);
+  }, [graph, requestComboExpansions]);
+
+  useEffect(() => {
+    if (view !== "component" || !graphViewBuffer) return;
+    const ids = pendingRestoredExpansionsRef.current;
+    if (ids.length === 0) return;
+    const timer = setTimeout(() => {
+      const existing = ids.filter((id) => graph.getComboByID(id));
+      pendingRestoredExpansionsRef.current = [];
+      if (existing.length > 0) {
+        void requestComboExpansions(existing);
+      }
+    }, 200);
+    return () => clearTimeout(timer);
+  }, [graphViewBuffer, graph, requestComboExpansions, view]);
 
   useEffect(() => {
     graph.setProfileRunId(activeProfileRunId);
