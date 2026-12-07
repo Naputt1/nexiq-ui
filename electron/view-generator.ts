@@ -562,159 +562,6 @@ export function getRegisteredNodeTypes(): Record<string, NodeAppearance> {
  * This avoids spawning a worker and eliminates serialize/deserialize round-trips
  * between tasks, so all tasks share the same mutable Database instance.
  */
-function buildLazyScopeSkeletonDatabase(
-  sqlitePath: string,
-  packageIds: string[],
-): PreparedViewDatabase {
-  const db = new Database(":memory:");
-  initOutputTables(db);
-  const source = new Database(sqlitePath, { readonly: true });
-  try {
-    const insertCombo = db.prepare(
-      "INSERT OR REPLACE INTO out_combos (id, name, type, parent_id, color, radius, collapsed, display_name, git_status, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    );
-    const packages = new Set(
-      packageIds.map((id) => id.replace(/^package:/, "")),
-    );
-    const files = source
-      .prepare("SELECT id, package_id FROM files")
-      .all() as { id: number; package_id: string | null }[];
-    const filePackages = new Map(
-      files.map((file) => [file.id, file.package_id]),
-    );
-    const packageRows = source.prepare("SELECT id FROM packages").all() as {
-      id: string;
-    }[];
-    const defaultPackageId =
-      packageRows.length === 1 ? packageRows[0].id : undefined;
-    const scopes = source
-      .prepare(
-        `SELECT s.id, s.file_id FROM scopes s
-         LEFT JOIN scopes p ON p.id = s.parent_id
-         WHERE s.kind != 'module'
-           AND (s.parent_id IS NULL OR p.kind = 'module')`,
-      )
-      .all() as { id: string; file_id: number }[];
-    for (const scope of scopes) {
-      const packageId =
-        filePackages.get(scope.file_id) ?? defaultPackageId;
-      if (!packageId || !packages.has(packageId)) continue;
-      insertCombo.run(
-        scope.id,
-        scope.id,
-        "scope",
-        `package:${packageId}`,
-        null,
-        18,
-        1,
-        scope.id,
-        null,
-        null,
-      );
-    }
-  } finally {
-    source.close();
-  }
-
-  return {
-    db,
-    effectiveCacheDbPath: sqlitePath,
-    cleanup: () => db.close(),
-  };
-}
-
-function buildLazySkeletonDatabase(
-  sqlitePath: string,
-  projectRoot: string,
-  analysisPaths?: string[],
-): PreparedViewDatabase {
-  const db = new Database(":memory:");
-  initOutputTables(db);
-  const source = new Database(sqlitePath, { readonly: true });
-  let workspaceSource: Database.Database | undefined;
-  try {
-    const insertCombo = db.prepare(
-      "INSERT OR REPLACE INTO out_combos (id, name, type, parent_id, color, radius, collapsed, display_name, git_status, meta_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    );
-    const hasWorkspacePackages = source
-      .prepare(
-        "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'workspace_packages'",
-      )
-      .get() as { present: number } | undefined;
-    const workspacePath = path.join(projectRoot, ".nexiq", "workspace.sqlite");
-    if (!hasWorkspacePackages && fs.existsSync(workspacePath)) {
-      const candidate = new Database(workspacePath, { readonly: true });
-      const candidateHasPackages = candidate
-        .prepare(
-          "SELECT 1 AS present FROM sqlite_master WHERE type = 'table' AND name = 'workspace_packages'",
-        )
-        .get() as { present: number } | undefined;
-      if (candidateHasPackages) {
-        workspaceSource = candidate;
-      } else {
-        candidate.close();
-      }
-    }
-
-    const packageSource = hasWorkspacePackages ? source : workspaceSource;
-    if (packageSource) {
-      const rows = packageSource
-        .prepare("SELECT package_id, path FROM workspace_packages")
-        .all() as { package_id: string; path: string }[];
-      const selected =
-        analysisPaths && analysisPaths.length > 0
-          ? rows.filter((row) => analysisPaths.includes(row.path))
-          : rows;
-      for (const row of selected) {
-        insertCombo.run(
-          `package:${row.package_id}`,
-          row.package_id,
-          "package",
-          null,
-          null,
-          24,
-          1,
-          row.package_id,
-          null,
-          null,
-        );
-      }
-    } else {
-      const scopes = source
-        .prepare(
-          `SELECT s.id FROM scopes s
-           LEFT JOIN scopes p ON p.id = s.parent_id
-           WHERE s.kind != 'module'
-             AND (s.parent_id IS NULL OR p.kind = 'module')`,
-        )
-        .all() as { id: string }[];
-      for (const scope of scopes) {
-        insertCombo.run(
-          scope.id,
-          scope.id,
-          "scope",
-          null,
-          null,
-          18,
-          1,
-          scope.id,
-          null,
-          null,
-        );
-      }
-    }
-  } finally {
-    source.close();
-    workspaceSource?.close();
-  }
-
-  return {
-    db,
-    effectiveCacheDbPath: sqlitePath,
-    cleanup: () => db.close(),
-  };
-}
-
 async function runTaskInProcess(
   task: GraphViewTask,
   db: Database.Database,
@@ -793,34 +640,61 @@ async function runTaskInProcess(
   context.sqliteBuffer = db.serialize();
 
   const resultBuf = await task.runSqlite(context);
+  mergeNativeOutput(db, resultBuf);
+}
 
-  if (resultBuf && resultBuf instanceof Uint8Array) {
-    // Merge native task output tables into the shared database using
-    // batch SQL INSERT OR REPLACE (much faster than row-by-row JS loops).
-    // Write to a temp file and ATTACH so we can merge with batch SQL.
-    // The temp file stays in the OS page cache (tmpfs on macOS/Linux).
-    const tmpFile = tmp.fileSync({ postfix: ".sqlite" });
-    const mergePath = tmpFile.name;
-    try {
-      fs.writeFileSync(mergePath, Buffer.from(resultBuf));
-      db.exec(`ATTACH DATABASE '${mergePath}' AS merge_db`);
-      db.exec(
-        "INSERT OR REPLACE INTO main.out_nodes SELECT * FROM merge_db.out_nodes",
-      );
-      db.exec(
-        "INSERT OR REPLACE INTO main.out_edges SELECT * FROM merge_db.out_edges",
-      );
-      db.exec(
-        "INSERT OR REPLACE INTO main.out_combos SELECT * FROM merge_db.out_combos",
-      );
-      db.exec(
-        "INSERT OR REPLACE INTO main.out_details SELECT * FROM merge_db.out_details",
-      );
-      db.exec("DETACH DATABASE merge_db");
-    } finally {
-      tmpFile.removeCallback();
-    }
+function mergeNativeOutput(
+  db: Database.Database,
+  resultBuf: Uint8Array | void,
+): void {
+  if (!(resultBuf instanceof Uint8Array)) return;
+  // Merge native task output tables into the shared database using
+  // batch SQL INSERT OR REPLACE (much faster than row-by-row JS loops).
+  // Write to a temp file and ATTACH so we can merge with batch SQL.
+  // The temp file stays in the OS page cache (tmpfs on macOS/Linux).
+  const tmpFile = tmp.fileSync({ postfix: ".sqlite" });
+  const mergePath = tmpFile.name;
+  try {
+    fs.writeFileSync(mergePath, Buffer.from(resultBuf));
+    db.exec(`ATTACH DATABASE '${mergePath}' AS merge_db`);
+    db.exec(
+      "INSERT OR REPLACE INTO main.out_nodes SELECT * FROM merge_db.out_nodes",
+    );
+    db.exec(
+      "INSERT OR REPLACE INTO main.out_edges SELECT * FROM merge_db.out_edges",
+    );
+    db.exec(
+      "INSERT OR REPLACE INTO main.out_combos SELECT * FROM merge_db.out_combos",
+    );
+    db.exec(
+      "INSERT OR REPLACE INTO main.out_details SELECT * FROM merge_db.out_details",
+    );
+    db.exec("DETACH DATABASE merge_db");
+  } finally {
+    tmpFile.removeCallback();
   }
+}
+
+async function runLazyTaskInProcess(
+  task: GraphViewTask,
+  db: Database.Database,
+  projectRoot: string,
+  analysisPaths: string[] | undefined,
+  viewType: GraphViewType,
+  cacheDbPath: string | undefined,
+  expandedIds: string[],
+): Promise<void> {
+  if (!task.runLazySqlite) return;
+  const resultBuf = await task.runLazySqlite({
+    db,
+    projectRoot,
+    analysisPaths,
+    viewType,
+    cacheDbPath,
+    lazy: true,
+    expandedIds,
+  });
+  mergeNativeOutput(db, resultBuf);
 }
 
 async function prepareViewDatabase(
@@ -1190,13 +1064,7 @@ export async function generateGraphView(
     (id) => !id.startsWith("package:") && !id.startsWith("entrypoint:"),
   );
 
-  let extensionLoad: { endMs: number; detail: string } = {
-    endMs: 0,
-    detail: "skipped (lazy fast path)",
-  };
-  if (!lazyFastPath) {
-    extensionLoad = await loadProjectExtensions(projectRoot);
-  }
+  const extensionLoad = await loadProjectExtensions(projectRoot);
   stages.push({
     id: "view:extensions",
     name: "Load project extensions",
@@ -1206,35 +1074,18 @@ export async function generateGraphView(
     detail: extensionLoad.detail,
   });
 
-  const tasks = lazyFastPath ? [] : getTasksForView(viewType);
+  const tasks = getTasksForView(viewType);
   console.log(`Generating view "${viewType}" for ${projectRoot}. Found ${tasks.length} tasks.`);
 
   let primary: PreparedViewDatabase;
-  if (lazySkeleton && sqlitePath) {
-    const skeletonStartedAt = performance.now();
-    primary = buildLazySkeletonDatabase(sqlitePath, projectRoot, analysisPaths);
-    const durationMs = performance.now() - skeletonStartedAt;
-    stages.push({
-      id: "view:lazy-skeleton",
-      name: "Build lazy skeleton",
-      startMs: performance.now() - durationMs,
-      endMs: performance.now(),
-      parentId: "worker:view-compute",
-    });
-  } else if (lazyPackageExpansion && sqlitePath) {
-    const skeletonStartedAt = performance.now();
-    primary = buildLazyScopeSkeletonDatabase(
-      sqlitePath,
-      expanded.filter((id) => id.startsWith("package:")),
-    );
-    const durationMs = performance.now() - skeletonStartedAt;
-    stages.push({
-      id: "view:lazy-scopes",
-      name: "Build lazy scope skeleton",
-      startMs: performance.now() - durationMs,
-      endMs: performance.now(),
-      parentId: "worker:view-compute",
-    });
+  if (lazyFastPath && sqlitePath) {
+    const db = new Database(":memory:");
+    initOutputTables(db);
+    primary = {
+      db,
+      effectiveCacheDbPath: sqlitePath,
+      cleanup: () => db.close(),
+    };
   } else if (sqlitePath) {
     primary = await prepareViewDatabase(sqlitePath, projectRoot, analysisPaths);
   } else if (snapshotData) {
@@ -1261,7 +1112,19 @@ export async function generateGraphView(
     let cursorMs = extensionLoad.endMs;
 
     for (const task of tasks) {
-      if (lazyFastPath) break;
+      if (lazyFastPath) {
+        if (!task.runLazySqlite) continue;
+        await runLazyTaskInProcess(
+          task,
+          primary.db,
+          projectRoot,
+          analysisPaths,
+          viewType,
+          primary.effectiveCacheDbPath,
+          expanded,
+        );
+        continue;
+      }
       const taskStartedAt = performance.now();
       try {
         if (task.runSqlite) {
