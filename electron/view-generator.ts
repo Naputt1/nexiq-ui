@@ -1164,7 +1164,7 @@ export async function generateGraphView(
     let cursorMs = extensionLoad.endMs;
 
     for (const task of tasks) {
-      if (lazyFastPath) {
+      if (lazyComponent) {
         if (!task.runLazySqlite) continue;
         await runLazyTaskInProcess(
           task,
@@ -1304,7 +1304,7 @@ export async function generateGraphView(
       }
     }
 
-    if (!lazyFastPath && gitComparisonEnabled && compareSqlitePath) {
+    if (!lazyComponent && gitComparisonEnabled && compareSqlitePath) {
       const compareStartedAt = performance.now();
       baseline = await prepareViewDatabase(
         compareSqlitePath,

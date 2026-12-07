@@ -199,6 +199,30 @@ describe("view-generator", () => {
     expect(result.result.combos).toHaveLength(0);
   });
 
+  it("runs lazy component scope expansion through the lazy task hook", async () => {
+    const runLazySqlite = vi.fn().mockResolvedValue(undefined);
+    const runSqlite = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(getTasksForView).mockReturnValueOnce([
+      { id: "component-task", priority: 1, runLazySqlite, runSqlite },
+    ] as unknown as GraphViewTask[]);
+
+    await generateGraphView({
+      sqlitePath: "/tmp/test.sqlite",
+      projectRoot: "/repo",
+      view: "component",
+      lazy: true,
+      expandedIds: ["scope:block:abc"],
+    });
+
+    expect(runLazySqlite).toHaveBeenCalledTimes(1);
+    expect(runLazySqlite.mock.calls[0]?.[0]).toMatchObject({
+      lazy: true,
+      expandedIds: ["scope:block:abc"],
+      sourceDbPath: "/tmp/test.sqlite",
+    });
+    expect(runSqlite).not.toHaveBeenCalled();
+  });
+
   it("runs view tasks for non-component package expansion", async () => {
     const run = vi.fn(
       (res: GraphViewResult): GraphViewResult => ({
