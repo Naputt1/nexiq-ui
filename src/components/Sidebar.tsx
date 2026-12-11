@@ -192,6 +192,17 @@ export function ProjectSidebar({
               Git
             </button>
           </div>
+          {status?.analysisTier === "index" && (
+            <p className="px-1 pt-2 pb-1 text-[11px] leading-tight text-muted-foreground">
+              Index analysis
+              {status.totalFiles !== undefined &&
+                status.indexFiles !== undefined &&
+                ` · ${status.totalFiles - status.indexFiles}/${status.totalFiles} files deepened`}
+              {status.deepenedFiles !== undefined &&
+                status.deepenedFiles > 0 &&
+                ` (${status.deepenedFiles} on demand)`}
+            </p>
+          )}
         </div>
       </SidebarHeader>
 
