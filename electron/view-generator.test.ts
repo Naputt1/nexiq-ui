@@ -215,6 +215,12 @@ describe("view-generator", () => {
   });
 
   it("runs lazy component scope expansion through the lazy task hook", async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "nexiq-view-"));
+    tempDir = dir;
+    const lazyDbPath = path.join(dir, "lazy.sqlite");
+    const lazyDb = new Database(lazyDbPath);
+    createAnalysisSourceTables(lazyDb);
+    lazyDb.close();
     const runLazySqlite = vi.fn().mockResolvedValue(undefined);
     const runSqlite = vi.fn().mockResolvedValue(undefined);
     vi.mocked(getTasksForView).mockReturnValueOnce([
@@ -222,7 +228,7 @@ describe("view-generator", () => {
     ] as unknown as GraphViewTask[]);
 
     await generateGraphView({
-      sqlitePath: "/tmp/test.sqlite",
+      sqlitePath: lazyDbPath,
       projectRoot: "/repo",
       view: "component",
       lazy: true,
@@ -233,7 +239,7 @@ describe("view-generator", () => {
     expect(runLazySqlite.mock.calls[0]?.[0]).toMatchObject({
       lazy: true,
       expandedIds: ["scope:block:abc"],
-      sourceDbPath: "/tmp/test.sqlite",
+      sourceDbPath: lazyDbPath,
     });
     expect(runSqlite).not.toHaveBeenCalled();
   });
@@ -336,17 +342,21 @@ describe("view-generator", () => {
         }
       | undefined;
     const runSqlite = vi.fn(async (context: TaskContext) => {
-      const scope = context.db
+      if (!context.db) {
+        throw new Error("expected sqlite task context to provide a db");
+      }
+      const db = context.db;
+      const scope = db
         .prepare(
           "SELECT parent_ref FROM scopes WHERE id = 'workspace:app:scope:block:a'",
         )
         .get() as { parent_ref: string | null } | undefined;
-      const exported = context.db
+      const exported = db
         .prepare(
           "SELECT export_kind FROM exports WHERE id = 'workspace:app:export:1'",
         )
         .get() as { export_kind: string | null } | undefined;
-      const relation = context.db
+      const relation = db
         .prepare(
           "SELECT file_id FROM relations WHERE from_id = 'workspace:app:symbol:1'",
         )

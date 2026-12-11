@@ -492,7 +492,7 @@ export const TypeRenderer: React.FC<TypeRendererProps> = ({
     default:
       return (
         <span {...getStyle("typeDefault")}>
-          {(type as Record<string, unknown>).type as string}
+          {(type as unknown as Record<string, unknown>).type as string}
         </span>
       );
   }
