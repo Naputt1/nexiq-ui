@@ -412,7 +412,7 @@ async function requestBackend<K extends BackendMessageType>(
     );
   }
 
-  return new Promise((resolve, reject) => {
+  return new Promise<BackendRequestMap[K]["response"]>((resolve, reject) => {
     const requestId = Math.random().toString(36).substring(7);
 
     const timeout = setTimeout(() => {
@@ -421,7 +421,8 @@ async function requestBackend<K extends BackendMessageType>(
     }, timeoutMs);
 
     pendingRequests.set(requestId, {
-      resolve,
+      resolve: (value: unknown) =>
+        resolve(value as BackendRequestMap[K]["response"]),
       reject,
       timeout,
       chunksMap: new Map(),
