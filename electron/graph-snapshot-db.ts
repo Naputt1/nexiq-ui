@@ -35,6 +35,26 @@ function requiredRows<T>(db: Database.Database, table: string): T[] {
   return db.prepare(`SELECT * FROM ${table}`).all() as T[];
 }
 
+/**
+ * Relations endpoints are id_map integers in schema v21+ caches;
+ * reconstruct the logical TEXT ids. Falls back to a plain scan for
+ * older caches without an id_map table.
+ */
+function relationRows(db: Database.Database): RelationRow[] {
+  if (!tableExists(db, "id_map")) {
+    return requiredRows<RelationRow>(db, "relations");
+  }
+  return db
+    .prepare(
+      `SELECT r.file_id, mf.txt AS from_id, mt.txt AS to_id,
+              r.kind, r.line, r.column, r.data_json
+       FROM relations r
+       JOIN id_map mf ON mf.n = r.from_id
+       JOIN id_map mt ON mt.n = r.to_id`,
+    )
+    .all() as RelationRow[];
+}
+
 function optionalRows<T>(db: Database.Database, table: string): T[] {
   if (!tableExists(db, table)) {
     return [];
@@ -265,7 +285,7 @@ export function readGraphSnapshotFromSqlite(
 
           // 8. Relations
           if (options.includeRelations) {
-            const relRows = requiredRows<RelationRow>(pkgDb, "relations");
+            const relRows = relationRows(pkgDb);
             aggregated.relations.push(
               ...relRows.map((r) => ({
                 ...r,
@@ -305,7 +325,7 @@ export function readGraphSnapshotFromSqlite(
         ? requiredRows<ExportRow>(db, "exports")
         : [],
       relations: options.includeRelations
-        ? requiredRows<RelationRow>(db, "relations")
+        ? relationRows(db)
         : [],
       uiState: {},
       diff: undefined,

@@ -77,12 +77,17 @@ function createCoreSchema(db: Database.Database) {
       is_default BOOLEAN DEFAULT 0
     );
     CREATE TABLE relations (
-      from_id TEXT NOT NULL,
-      to_id TEXT NOT NULL,
+      file_id INTEGER,
+      from_id INTEGER NOT NULL,
+      to_id INTEGER NOT NULL,
       kind TEXT NOT NULL,
       line INTEGER,
       column INTEGER,
       data_json TEXT
+    );
+    CREATE TABLE id_map (
+      n INTEGER PRIMARY KEY,
+      txt TEXT NOT NULL
     );
   `);
 }
@@ -125,6 +130,13 @@ describe("readGraphSnapshotFromSqlite", () => {
     db.prepare(
       "INSERT INTO exports (id, scope_id, symbol_id, entity_id, name, is_default) VALUES (?, ?, ?, ?, ?, ?)",
     ).run("export:App", "scope:module", "symbol:App", null, "default", 1);
+    // Schema v21: relations endpoints are id_map integers; the reader
+    // must reconstruct the logical TEXT ids.
+    db.prepare("INSERT INTO id_map (n, txt) VALUES (?, ?)").run(1, "entity:App");
+    db.prepare("INSERT INTO id_map (n, txt) VALUES (?, ?)").run(2, "entity:Other");
+    db.prepare(
+      "INSERT INTO relations (file_id, from_id, to_id, kind, line, column, data_json) VALUES (?, ?, ?, ?, ?, ?, ?)",
+    ).run(1, 1, 2, "render", 3, 0, null);
     db.close();
 
     const snapshot = readGraphSnapshotFromSqlite(dbPath);
@@ -132,6 +144,9 @@ describe("readGraphSnapshotFromSqlite", () => {
     expect(snapshot.files).toHaveLength(1);
     expect(snapshot.entities).toHaveLength(1);
     expect(snapshot.symbols).toHaveLength(1);
+    expect(snapshot.relations).toHaveLength(1);
+    expect(snapshot.relations[0]?.from_id).toBe("entity:App");
+    expect(snapshot.relations[0]?.to_id).toBe("entity:Other");
     expect(snapshot.packages).toEqual([]);
     expect(snapshot.package_dependencies).toEqual([]);
     expect(snapshot.uiState).toEqual({});
