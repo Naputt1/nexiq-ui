@@ -96,7 +96,7 @@
     "@tanstack/react-hotkeys": "^0.37.0",
     "@tanstack/react-hotkeys-devtools": "^0.14.38",
     "@tanstack/react-virtual": "^3.14.34",
-    "better-sqlite3": "12.11.1",
+    "better-sqlite3": "13.2.0",
     "bindings": "^1.5.0",
     "cmdk": "^1.1.1",
     "fast-glob": "^3.3.3",
