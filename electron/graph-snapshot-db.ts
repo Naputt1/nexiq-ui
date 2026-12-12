@@ -1,5 +1,26 @@
 import Database from "better-sqlite3";
 import fs from "fs";
+import { inflateRawSync } from "zlib";
+
+// Row-payload dictionary: MUST match ROW_PAYLOAD_DICTIONARY in
+// @nexiq/shared db/sqlite.ts (this app pins a published shared version
+// without the decoder, so it is duplicated here with the marker byte).
+const ROW_PAYLOAD_DICTIONARY = Buffer.from(
+  '{"usageId":"","ownerId":"","ownerKind":"component","accessPath":[],"isOptional":false,"isComputed":false,"displayLabel":""}' +
+    '{"name":"","hash":"","dependencies":{},"loc":{"line":0,"column":0},"parentId":"","scopeId":"","isStatic":false,"memberKind":"","declarationKind":"const","type":"function","kind":"variable","file":"","id":"","var":{},"children":{},"render":null,"__childrenIds":[],"__renderId":null}' +
+    '{"type":"identifier","refType":"named","symbol_id":"","entity_id":"","instanceId":"","srcId":"","tag":"","kind":"normal","data":null,"value":null}',
+  "utf8",
+);
+
+function decodeRowPayload(value: unknown): unknown {
+  if (!Buffer.isBuffer(value)) return value;
+  if (value.length > 0 && value[0] === 1) {
+    return inflateRawSync(value.subarray(1), {
+      dictionary: ROW_PAYLOAD_DICTIONARY,
+    }).toString("utf8");
+  }
+  return value.toString("utf8");
+}
 import type {
   EntityRow,
   ExportRow,
@@ -66,7 +87,11 @@ function demapRows<T extends object>(
     };
     for (const col of cols) {
       const v = out[col];
-      if (typeof v === "number") out[col] = byN!.get(v) ?? v;
+      if (col === "data_json" && Buffer.isBuffer(v)) {
+        out[col] = decodeRowPayload(v);
+      } else if (typeof v === "number") {
+        out[col] = byN!.get(v) ?? v;
+      }
     }
     return out as T;
   });
@@ -76,7 +101,7 @@ function relationRows(db: Database.Database): RelationRow[] {
   if (!tableExists(db, "id_map")) {
     return requiredRows<RelationRow>(db, "relations");
   }
-  return db
+  const rows = db
     .prepare(
       `SELECT r.file_id, mf.txt AS from_id, mt.txt AS to_id,
               r.kind, r.line, r.column, r.data_json
@@ -85,6 +110,12 @@ function relationRows(db: Database.Database): RelationRow[] {
        JOIN id_map mt ON mt.n = r.to_id`,
     )
     .all() as RelationRow[];
+  for (const row of rows) {
+    if (Buffer.isBuffer(row.data_json)) {
+      row.data_json = decodeRowPayload(row.data_json) as string;
+    }
+  }
+  return rows;
 }
 
 function optionalRows<T>(db: Database.Database, table: string): T[] {
@@ -269,6 +300,7 @@ export function readGraphSnapshotFromSqlite(
             const eRows = demapRows(pkgDb, requiredRows<EntityRow>(pkgDb, "entities"), [
               "id",
               "scope_id",
+              "data_json",
             ]);
             aggregated.entities.push(
               ...eRows.map((e) => ({
@@ -366,7 +398,11 @@ export function readGraphSnapshotFromSqlite(
         : [],
       files: options.includeFiles ? requiredRows<FileRow>(db, "files") : [],
       entities: options.includeEntities
-        ? demapRows(db, requiredRows<EntityRow>(db, "entities"), ["id", "scope_id"])
+        ? demapRows(db, requiredRows<EntityRow>(db, "entities"), [
+            "id",
+            "scope_id",
+            "data_json",
+          ])
         : [],
       scopes: options.includeScopes
         ? demapRows(db, requiredRows<ScopeRow>(db, "scopes"), [
