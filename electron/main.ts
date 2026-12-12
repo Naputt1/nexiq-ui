@@ -372,6 +372,17 @@ function handleBackendMessage(data: BackendMessage) {
       return;
     }
 
+    if (responseType === "deepen_progress") {
+      // Intermediate progress for an in-flight deepen_all request: forward
+      // to the renderer without resolving the pending request.
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) {
+          window.webContents.send("deepen-progress", responsePayload);
+        }
+      }
+      return;
+    }
+
     clearTimeout(pending.timeout);
     pendingRequests.delete(responseId);
 
@@ -412,7 +423,7 @@ async function requestBackend<K extends BackendMessageType>(
     );
   }
 
-  return new Promise((resolve, reject) => {
+  return new Promise<BackendRequestMap[K]["response"]>((resolve, reject) => {
     const requestId = Math.random().toString(36).substring(7);
 
     const timeout = setTimeout(() => {
@@ -421,7 +432,8 @@ async function requestBackend<K extends BackendMessageType>(
     }, timeoutMs);
 
     pendingRequests.set(requestId, {
-      resolve,
+      resolve: (value: unknown) =>
+        resolve(value as BackendRequestMap[K]["response"]),
       reject,
       timeout,
       chunksMap: new Map(),
@@ -1343,6 +1355,15 @@ ipcMain.handle(
   "check-project-status",
   async (_: IpcMainInvokeEvent, directoryPath: string) => {
     return requestBackend("check_project_status", {
+      projectPath: directoryPath,
+    });
+  },
+);
+
+ipcMain.handle(
+  "deepen-all",
+  async (_: IpcMainInvokeEvent, directoryPath: string) => {
+    return requestBackend("deepen_all", {
       projectPath: directoryPath,
     });
   },
