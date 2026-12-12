@@ -33,7 +33,7 @@
     "@playwright/test": "^1.66.0",
     "@radix-ui/react-slot": "^1.5.3",
     "@tailwindcss/vite": "^4.3.5",
-    "@types/better-sqlite3": "^7.6.13",
+    "@types/better-sqlite3": "^9.0.0",
     "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/istanbul-lib-report": "^3.0.3",
     "@types/istanbul-reports": "^3.0.4",
