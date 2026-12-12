@@ -5,7 +5,7 @@ export class ForceLayout {
     free(): void;
     [Symbol.dispose](): void;
     get_positions(out: Float32Array): void;
-    constructor(positions: Float32Array, radii: Float32Array, fixed: Uint8Array, sources: Uint32Array, targets: Uint32Array, options: any);
+    constructor(positions: Float32Array | number[], radii: Float32Array | number[], fixed: Uint8Array | number[], sources: Uint32Array | number[], targets: Uint32Array | number[], options: any);
     run_steps(count: number): void;
     step(): void;
 }
@@ -21,6 +21,7 @@ export interface InitOutput {
     readonly forcelayout_step: (a: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
