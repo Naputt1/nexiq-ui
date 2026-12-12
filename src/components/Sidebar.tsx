@@ -54,6 +54,11 @@ export function ProjectSidebar({
   const [subProjects, setSubProjects] = useState<SubProject[]>([]);
   const [status, setStatus] = useState<ProjectStatus | null>(null);
   const [iconUrl, setIconUrl] = useState<string | null>(null);
+  const [deepening, setDeepening] = useState(false);
+  const [deepenProgress, setDeepenProgress] = useState<{
+    filesDone: number;
+    filesTotal: number;
+  } | null>(null);
   const activeTab = useAppStateStore((s) => s.activeTab);
   const setActiveTab = useAppStateStore((s) => s.setActiveTab);
   const setSettingsModalOpen = useAppStateStore((s) => s.setSettingsModalOpen);
@@ -71,6 +76,35 @@ export function ProjectSidebar({
   const projectInitial = useMemo(() => {
     return projectName.charAt(0).toUpperCase();
   }, [projectName]);
+
+  const handleDeepenAll = async () => {
+    setDeepening(true);
+    setDeepenProgress(null);
+    try {
+      await window.ipcRenderer.invoke("deepen-all", projectRoot);
+      const res = await window.ipcRenderer.invoke(
+        "check-project-status",
+        projectRoot,
+      );
+      setStatus(res);
+      if (res.subProjects) {
+        setSubProjects(res.subProjects);
+      }
+    } catch (e) {
+      console.error("Deepen all failed", e);
+    } finally {
+      setDeepening(false);
+      setDeepenProgress(null);
+    }
+  };
+
+  useEffect(() => {
+    const handler = (payload: { filesDone: number; filesTotal: number }) => {
+      setDeepenProgress(payload);
+    };
+    const unsubscribe = window.ipcRenderer.on("deepen-progress", handler);
+    return unsubscribe;
+  }, []);
 
   useEffect(() => {
     const fetchStatus = async () => {
@@ -193,15 +227,30 @@ export function ProjectSidebar({
             </button>
           </div>
           {status?.analysisTier === "index" && (
-            <p className="px-1 pt-2 pb-1 text-[11px] leading-tight text-muted-foreground">
-              Index analysis
-              {status.totalFiles !== undefined &&
-                status.indexFiles !== undefined &&
-                ` · ${status.totalFiles - status.indexFiles}/${status.totalFiles} files deepened`}
-              {status.deepenedFiles !== undefined &&
-                status.deepenedFiles > 0 &&
-                ` (${status.deepenedFiles} on demand)`}
-            </p>
+            <>
+              <p className="px-1 pt-2 pb-1 text-[11px] leading-tight text-muted-foreground">
+                Index analysis
+                {status.totalFiles !== undefined &&
+                  status.indexFiles !== undefined &&
+                  ` · ${status.totalFiles - status.indexFiles}/${status.totalFiles} files deepened`}
+                {status.deepenedFiles !== undefined &&
+                  status.deepenedFiles > 0 &&
+                  ` (${status.deepenedFiles} on demand)`}
+              </p>
+              <div className="px-1 pb-1">
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={deepening}
+                  onClick={() => void handleDeepenAll()}
+                  className="h-6 px-2 text-[11px]"
+                >
+                  {deepening
+                    ? `Deepening${deepenProgress ? ` (${deepenProgress.filesDone}/${deepenProgress.filesTotal})` : "…"}`
+                    : "Deepen all files"}
+                </Button>
+              </div>
+            </>
           )}
         </div>
       </SidebarHeader>
