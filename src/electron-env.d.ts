@@ -1,6 +1,12 @@
 /// <reference types="vite-plugin-electron/electron-env" />
 
-import { DatabaseData, GitStatus, GitCommit, GitFileDiff } from "@nexiq/shared";
+import {
+  DatabaseData,
+  GitStatus,
+  GitCommit,
+  GitFileDiff,
+  type DeepenAllResponse,
+} from "@nexiq/shared";
 import { type UIStateMap } from "./graph/types";
 import type {
   LargeDataKind,
@@ -90,6 +96,10 @@ declare global {
         channel: "check-project-status",
         directoryPath: string,
       ): Promise<ProjectStatus>;
+      invoke(
+        channel: "deepen-all",
+        directoryPath: string,
+      ): Promise<DeepenAllResponse>;
       invoke(
         channel: "save-project-config",
         args: { config: NexiqConfig; directoryPath: string },

@@ -59,6 +59,11 @@ export interface IpcEvents {
       detail?: string;
     }[];
   };
+  "deepen-progress": {
+    filesDone: number;
+    filesTotal: number;
+    message: string;
+  };
 }
 
 export interface GlobalSettings {

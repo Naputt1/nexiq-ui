@@ -372,6 +372,17 @@ function handleBackendMessage(data: BackendMessage) {
       return;
     }
 
+    if (responseType === "deepen_progress") {
+      // Intermediate progress for an in-flight deepen_all request: forward
+      // to the renderer without resolving the pending request.
+      for (const window of BrowserWindow.getAllWindows()) {
+        if (!window.isDestroyed()) {
+          window.webContents.send("deepen-progress", responsePayload);
+        }
+      }
+      return;
+    }
+
     clearTimeout(pending.timeout);
     pendingRequests.delete(responseId);
 
@@ -412,7 +423,7 @@ async function requestBackend<K extends BackendMessageType>(
     );
   }
 
-  return new Promise((resolve, reject) => {
+  return new Promise<BackendRequestMap[K]["response"]>((resolve, reject) => {
     const requestId = Math.random().toString(36).substring(7);
 
     const timeout = setTimeout(() => {
@@ -421,7 +432,8 @@ async function requestBackend<K extends BackendMessageType>(
     }, timeoutMs);
 
     pendingRequests.set(requestId, {
-      resolve,
+      resolve: (value: unknown) =>
+        resolve(value as BackendRequestMap[K]["response"]),
       reject,
       timeout,
       chunksMap: new Map(),
@@ -432,6 +444,7 @@ async function requestBackend<K extends BackendMessageType>(
 }
 
 import type { AppStateData, GlobalSettings } from "./types";
+import { ANALYSIS_SCHEMA_VERSION } from "@nexiq/shared";
 import type {
   DatabaseData,
   GitStatus,
@@ -630,6 +643,9 @@ function getViewResultKey(args: GenerateViewRequest) {
     subProject: args.subProject ?? args.subPath ?? null,
     subPath: args.subProject ?? args.subPath ?? null,
     view: args.view,
+    lazy: args.lazy ?? false,
+    expandedIds: args.expandedIds ? [...args.expandedIds].sort() : null,
+    analysisSchemaVersion: ANALYSIS_SCHEMA_VERSION,
   });
 }
 
@@ -792,6 +808,8 @@ async function openInlineLargeData(
       subPath: args.subProject || args.subPath,
       refreshHandle: args.refreshHandle,
       gitComparisonEnabled: args.gitComparisonEnabled,
+      lazy: args.lazy,
+      expandedIds: args.expandedIds,
     };
     const key = getViewResultKey(request);
     const cached = inlineLargeDataHandles.get(
@@ -878,6 +896,8 @@ async function openInlineLargeData(
         sqlitePath,
         compareSqlitePath,
         gitComparisonEnabled: args.gitComparisonEnabled,
+        lazy: args.lazy,
+        expandedIds: args.expandedIds,
       },
     );
     const encoded = payload.encoded;
@@ -1341,6 +1361,15 @@ ipcMain.handle(
 );
 
 ipcMain.handle(
+  "deepen-all",
+  async (_: IpcMainInvokeEvent, directoryPath: string) => {
+    return requestBackend("deepen_all", {
+      projectPath: directoryPath,
+    });
+  },
+);
+
+ipcMain.handle(
   "save-project-config",
   async (
     _: IpcMainInvokeEvent,
@@ -1473,6 +1502,8 @@ ipcMain.handle(
       subPath: args.subPath,
       view: args.view,
       refreshHandle: args.refreshHandle,
+      lazy: args.lazy,
+      expandedIds: args.expandedIds,
     });
   },
 );
@@ -1665,6 +1696,8 @@ ipcMain.handle(
             subPath: args.subPath,
             view: args.view!,
             refreshHandle: args.refreshHandle,
+            lazy: args.lazy,
+            expandedIds: args.expandedIds,
           });
     const cached = inlineLargeDataHandles.get(
       getInlineHandleId(args.kind, key),

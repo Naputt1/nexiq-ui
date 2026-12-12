@@ -148,6 +148,11 @@ export class GraphData {
   private draggingId: string | null = null;
   public locked = true;
   private focusedId: string | null = null;
+  public onComboExpand?: (id: string) => void;
+
+  public setOnComboExpand(callback?: (id: string) => void) {
+    this.onComboExpand = callback;
+  }
 
   public lastModified: number = Date.now();
   private cachedAbsolutePositions: Map<string, { x: number; y: number }> =
@@ -419,10 +424,34 @@ export class GraphData {
     });
   }
 
+  public mergeDataFromViewBuffer(viewBuffer: GraphViewBufferView) {
+    this.batch(() => {
+      const result = viewBuffer.materialize();
+      const existingCombos = new Set(this.getAllCombos().map((c) => c.id));
+      const existingNodes = new Set(this.getAllNodes().map((n) => n.id));
+      this.addCombos(
+        result.combos.filter((c) => !existingCombos.has(c.id)),
+        false,
+      );
+      this.addNodes(
+        result.nodes.filter((n) => !existingNodes.has(n.id)),
+        false,
+      );
+      this.addEdges(result.edges, false);
+    });
+  }
+
   public applyUIState(state: UIStateMap) {
     this.batch(() => {
       for (const [id, s] of Object.entries(state)) {
-        const item = this.getPointByID(id);
+        let item = this.getPointByID(id);
+        if (!item && id.startsWith("workspace:")) {
+          const withoutWorkspace = id.slice("workspace:".length);
+          const separator = withoutWorkspace.indexOf(":");
+          if (separator >= 0) {
+            item = this.getPointByID(withoutWorkspace.slice(separator + 1));
+          }
+        }
         if (!item) continue;
 
         item.x = s.x;
@@ -861,8 +890,10 @@ export class GraphData {
     }
   }
 
-  public addNodes(nodes: GraphNodeData[]) {
-    this.nodes.clear();
+  public addNodes(nodes: GraphNodeData[], clear = true) {
+    if (clear) {
+      this.nodes.clear();
+    }
     for (const n of nodes) {
       if (n.combo == null) {
         this.nodes.set(
@@ -976,9 +1007,11 @@ export class GraphData {
     }
   }
 
-  public addEdges(edges: GraphArrowData[]) {
-    this.edges.clear();
-    this.edgeParentMap.clear();
+  public addEdges(edges: GraphArrowData[], clear = true) {
+    if (clear) {
+      this.edges.clear();
+      this.edgeParentMap.clear();
+    }
     const edgeIdsToUpdate: string[] = [];
     for (const e of edges) {
       this.addEdgeId(e.source, e.id);
@@ -1021,7 +1054,7 @@ export class GraphData {
     this.trigger({ type: "new-edges" });
   }
 
-  private getComboByID(id: string, i = 0): GraphCombo | undefined {
+  public getComboByID(id: string, i = 0): GraphCombo | undefined {
     if (i > 100) {
       console.error("getComboByID: recursion depth exceeded for ID", id);
       return undefined;
@@ -1164,8 +1197,10 @@ export class GraphData {
     }
   }
 
-  public addCombos(combos: GraphComboData[]) {
-    this.combos.clear();
+  public addCombos(combos: GraphComboData[], clear = true) {
+    if (clear) {
+      this.combos.clear();
+    }
     for (const c of combos) {
       if (c.combo == null) {
         const collapsedRadius =
@@ -1223,6 +1258,32 @@ export class GraphData {
     this.trigger({ type: "new-combos" });
   }
 
+  public restoreComboExpanded(id: string) {
+    const combo = this.getComboByID(id);
+    if (combo == null || !combo.collapsed) return;
+
+    const previousRadius = combo.radius;
+    combo.collapsed = false;
+
+    if (combo.child && !combo.isLayoutCalculated) {
+      combo.expandedRadius = this.calculateComboRadius(combo);
+    }
+
+    combo.radius = combo.expandedRadius;
+
+    const edgeIds = this.getComboEdges(id);
+    this.updateEdgePos(edgeIds);
+
+    this.markModified();
+    this.trigger({
+      type: "combo-collapsed",
+      id: combo.id,
+      previousRadius,
+      targetRadius: combo.radius,
+    });
+    this.calculateComboChildrenLayout(id, false);
+  }
+
   public comboCollapsed(id: string) {
     const combo = this.getComboByID(id);
     if (combo == null) {
@@ -1253,6 +1314,7 @@ export class GraphData {
     });
 
     if (!combo.collapsed) {
+      this.onComboExpand?.(id);
       // Ensure children of this combo are laid out so we know its expanded size
       this.calculateComboChildrenLayout(id, false);
     }

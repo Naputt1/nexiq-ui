@@ -50,6 +50,8 @@ interface GenerateViewMessage {
   compareSqlitePath?: string;
   analysisPaths?: string[];
   gitComparisonEnabled?: boolean;
+  lazy?: boolean;
+  expandedIds?: string[];
 }
 
 interface ProfileStage {
@@ -145,6 +147,8 @@ async function handleGenerateView(message: GenerateViewMessage) {
       sqlitePath: message.sqlitePath,
       compareSqlitePath: message.compareSqlitePath,
       gitComparisonEnabled: message.gitComparisonEnabled,
+      lazy: message.lazy,
+      expandedIds: message.expandedIds,
     });
     const computeDurationMs = performance.now() - generationStartedAt;
 
