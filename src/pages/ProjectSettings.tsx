@@ -135,6 +135,30 @@ export function ProjectSettings({ projectPath }: SettingsProps) {
           />
         </div>
 
+        {status?.analysisTier && (
+          <div className="space-y-2 pt-4 border-t border-border/40">
+            <div>
+              <h3 className="text-sm font-semibold opacity-70">Analysis Tier</h3>
+              <p className="text-[11px] text-muted-foreground">
+                {status.analysisTier === "index"
+                  ? "Index analysis: imports and exports only; files are fully analysed on demand or via Deepen all."
+                  : "Full analysis of every file."}
+              </p>
+            </div>
+            <dl className="grid grid-cols-[auto_1fr] gap-x-4 text-xs">
+              <dt className="text-muted-foreground">Deepened files</dt>
+              <dd>
+                {status.totalFiles !== undefined &&
+                status.indexFiles !== undefined
+                  ? `${status.totalFiles - status.indexFiles}/${status.totalFiles}`
+                  : "—"}
+              </dd>
+              <dt className="text-muted-foreground">Deepened on demand</dt>
+              <dd>{status.deepenedFiles ?? "—"}</dd>
+            </dl>
+          </div>
+        )}
+
         {status?.isMonorepo && (
           <div className="space-y-4 pt-4 border-t border-border/40">
             <div>
