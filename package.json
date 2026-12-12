@@ -105,7 +105,7 @@
     "flatbuffers": "^25.9.23",
     "js-yaml": "^4.3.3",
     "lodash.debounce": "^4.0.8",
-    "pixi-viewport": "^6.0.3",
+    "pixi-viewport": "^7.0.0",
     "pixi.js": "^8.23.0",
     "radix-ui": "^1.8.4",
     "react-resizable-panels": "^4.27.2",
