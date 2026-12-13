@@ -1,5 +1,26 @@
 import Database from "better-sqlite3";
 import fs from "fs";
+import { inflateRawSync } from "zlib";
+
+// Row-payload dictionary: MUST match ROW_PAYLOAD_DICTIONARY in
+// @nexiq/shared db/sqlite.ts (this app pins a published shared version
+// without the decoder, so it is duplicated here with the marker byte).
+const ROW_PAYLOAD_DICTIONARY = Buffer.from(
+  '{"usageId":"","ownerId":"","ownerKind":"component","accessPath":[],"isOptional":false,"isComputed":false,"displayLabel":""}' +
+    '{"name":"","hash":"","dependencies":{},"loc":{"line":0,"column":0},"parentId":"","scopeId":"","isStatic":false,"memberKind":"","declarationKind":"const","type":"function","kind":"variable","file":"","id":"","var":{},"children":{},"render":null,"__childrenIds":[],"__renderId":null}' +
+    '{"type":"identifier","refType":"named","symbol_id":"","entity_id":"","instanceId":"","srcId":"","tag":"","kind":"normal","data":null,"value":null}',
+  "utf8",
+);
+
+function decodeRowPayload(value: unknown): unknown {
+  if (!Buffer.isBuffer(value)) return value;
+  if (value.length > 0 && value[0] === 1) {
+    return inflateRawSync(value.subarray(1), {
+      dictionary: ROW_PAYLOAD_DICTIONARY,
+    }).toString("utf8");
+  }
+  return value.toString("utf8");
+}
 import type {
   EntityRow,
   ExportRow,
@@ -33,6 +54,68 @@ function tableExists(db: Database.Database, name: string): boolean {
 
 function requiredRows<T>(db: Database.Database, table: string): T[] {
   return db.prepare(`SELECT * FROM ${table}`).all() as T[];
+}
+
+/**
+ * Relations endpoints are id_map integers in schema v21+ caches;
+ * reconstruct the logical TEXT ids. Falls back to a plain scan for
+ * older caches without an id_map table.
+ */
+const idTextByDb = new WeakMap<Database.Database, Map<number, string>>();
+
+/** Reconstruct TEXT ids in rows fetched from interned (v21+) caches. */
+function demapRows<T extends object>(
+  db: Database.Database,
+  rows: T[],
+  cols: readonly string[],
+): T[] {
+  if (!tableExists(db, "id_map")) return rows;
+  let byN = idTextByDb.get(db);
+  if (!byN) {
+    byN = new Map();
+    for (const r of db.prepare("SELECT n, txt FROM id_map").all() as {
+      n: number;
+      txt: string;
+    }[]) {
+      byN.set(r.n, r.txt);
+    }
+    idTextByDb.set(db, byN);
+  }
+  return rows.map((row) => {
+    const out: Record<string, unknown> = {
+      ...(row as Record<string, unknown>),
+    };
+    for (const col of cols) {
+      const v = out[col];
+      if (col === "data_json" && Buffer.isBuffer(v)) {
+        out[col] = decodeRowPayload(v);
+      } else if (typeof v === "number") {
+        out[col] = byN!.get(v) ?? v;
+      }
+    }
+    return out as T;
+  });
+}
+
+function relationRows(db: Database.Database): RelationRow[] {
+  if (!tableExists(db, "id_map")) {
+    return requiredRows<RelationRow>(db, "relations");
+  }
+  const rows = db
+    .prepare(
+      `SELECT r.file_id, mf.txt AS from_id, mt.txt AS to_id,
+              r.kind, r.line, r.column, r.data_json
+       FROM relations r
+       JOIN id_map mf ON mf.n = r.from_id
+       JOIN id_map mt ON mt.n = r.to_id`,
+    )
+    .all() as RelationRow[];
+  for (const row of rows) {
+    if (Buffer.isBuffer(row.data_json)) {
+      row.data_json = decodeRowPayload(row.data_json) as string;
+    }
+  }
+  return rows;
 }
 
 function optionalRows<T>(db: Database.Database, table: string): T[] {
@@ -195,7 +278,12 @@ export function readGraphSnapshotFromSqlite(
 
           // 3. Scopes
           if (options.includeScopes) {
-            const sRows = requiredRows<ScopeRow>(pkgDb, "scopes");
+            const sRows = demapRows(pkgDb, requiredRows<ScopeRow>(pkgDb, "scopes"), [
+              "id",
+              "parent_id",
+              "parent_ref",
+              "entity_id",
+            ]);
             aggregated.scopes.push(
               ...sRows.map((s) => ({
                 ...s,
@@ -209,7 +297,11 @@ export function readGraphSnapshotFromSqlite(
 
           // 4. Entities
           if (options.includeEntities) {
-            const eRows = requiredRows<EntityRow>(pkgDb, "entities");
+            const eRows = demapRows(pkgDb, requiredRows<EntityRow>(pkgDb, "entities"), [
+              "id",
+              "scope_id",
+              "data_json",
+            ]);
             aggregated.entities.push(
               ...eRows.map((e) => ({
                 ...e,
@@ -221,7 +313,11 @@ export function readGraphSnapshotFromSqlite(
 
           // 5. Symbols
           if (options.includeSymbols) {
-            const symRows = requiredRows<SymbolRow>(pkgDb, "symbols");
+            const symRows = demapRows(pkgDb, requiredRows<SymbolRow>(pkgDb, "symbols"), [
+              "id",
+              "entity_id",
+              "scope_id",
+            ]);
             aggregated.symbols.push(
               ...symRows.map((s) => ({
                 ...s,
@@ -234,7 +330,12 @@ export function readGraphSnapshotFromSqlite(
 
           // 6. Renders
           if (options.includeRenders) {
-            const rRows = requiredRows<RenderRow>(pkgDb, "renders");
+            const rRows = demapRows(pkgDb, requiredRows<RenderRow>(pkgDb, "renders"), [
+              "id",
+              "parent_entity_id",
+              "parent_render_id",
+              "symbol_id",
+            ]);
             aggregated.renders.push(
               ...rRows.map((r) => ({
                 ...r,
@@ -251,7 +352,12 @@ export function readGraphSnapshotFromSqlite(
 
           // 7. Exports
           if (options.includeExports) {
-            const expRows = requiredRows<ExportRow>(pkgDb, "exports");
+            const expRows = demapRows(pkgDb, requiredRows<ExportRow>(pkgDb, "exports"), [
+              "id",
+              "scope_id",
+              "symbol_id",
+              "entity_id",
+            ]);
             aggregated.exports.push(
               ...expRows.map((e) => ({
                 ...e,
@@ -265,7 +371,7 @@ export function readGraphSnapshotFromSqlite(
 
           // 8. Relations
           if (options.includeRelations) {
-            const relRows = requiredRows<RelationRow>(pkgDb, "relations");
+            const relRows = relationRows(pkgDb);
             aggregated.relations.push(
               ...relRows.map((r) => ({
                 ...r,
@@ -292,20 +398,45 @@ export function readGraphSnapshotFromSqlite(
         : [],
       files: options.includeFiles ? requiredRows<FileRow>(db, "files") : [],
       entities: options.includeEntities
-        ? requiredRows<EntityRow>(db, "entities")
+        ? demapRows(db, requiredRows<EntityRow>(db, "entities"), [
+            "id",
+            "scope_id",
+            "data_json",
+          ])
         : [],
-      scopes: options.includeScopes ? requiredRows<ScopeRow>(db, "scopes") : [],
+      scopes: options.includeScopes
+        ? demapRows(db, requiredRows<ScopeRow>(db, "scopes"), [
+            "id",
+            "parent_id",
+            "parent_ref",
+            "entity_id",
+          ])
+        : [],
       symbols: options.includeSymbols
-        ? requiredRows<SymbolRow>(db, "symbols")
+        ? demapRows(db, requiredRows<SymbolRow>(db, "symbols"), [
+            "id",
+            "entity_id",
+            "scope_id",
+          ])
         : [],
       renders: options.includeRenders
-        ? requiredRows<RenderRow>(db, "renders")
+        ? demapRows(db, requiredRows<RenderRow>(db, "renders"), [
+            "id",
+            "parent_entity_id",
+            "parent_render_id",
+            "symbol_id",
+          ])
         : [],
       exports: options.includeExports
-        ? requiredRows<ExportRow>(db, "exports")
+        ? demapRows(db, requiredRows<ExportRow>(db, "exports"), [
+            "id",
+            "scope_id",
+            "symbol_id",
+            "entity_id",
+          ])
         : [],
       relations: options.includeRelations
-        ? requiredRows<RelationRow>(db, "relations")
+        ? relationRows(db)
         : [],
       uiState: {},
       diff: undefined,
