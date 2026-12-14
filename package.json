@@ -93,7 +93,7 @@
     "@radix-ui/react-tooltip": "^1.4.4",
     "@tanstack/devtools-vite": "^0.8.7",
     "@tanstack/react-devtools": "^0.10.15",
-    "@tanstack/react-hotkeys": "^0.37.0",
+    "@tanstack/react-hotkeys": "^0.38.0",
     "@tanstack/react-hotkeys-devtools": "^0.14.38",
     "@tanstack/react-virtual": "^3.14.34",
     "better-sqlite3": "13.2.0",
