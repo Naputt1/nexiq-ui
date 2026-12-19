@@ -58,7 +58,7 @@ export const GraphContextMenu = forwardRef<
       }}
     >
       <ContextMenuTrigger
-        asChild
+        render={<div ref={triggerRef} />}
         onContextMenu={(e) => {
           const targetId =
             rendererRef.current?.getItemAt(e.clientX, e.clientY) || null;
@@ -69,7 +69,7 @@ export const GraphContextMenu = forwardRef<
           });
         }}
       >
-        <div ref={triggerRef}>{children}</div>
+        {children}
       </ContextMenuTrigger>
       <ContextMenuContent className="w-64">
         {contextMenu?.targetId ? (

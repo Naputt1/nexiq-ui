@@ -28,8 +28,11 @@ export function ZoomSlider({
     return Math.exp(Math.log(min) + (p / 100) * (Math.log(max) - Math.log(min)));
   };
 
-  const handleSliderChange = (vals: number[]) => {
-    onChange(fromPercentage(vals[0]));
+  const handleSliderChange = (vals: number | number[]) => {
+    const next = Array.isArray(vals) ? vals[0] : vals;
+    if (typeof next === "number") {
+      onChange(fromPercentage(next));
+    }
   };
 
   const step = 1.1;

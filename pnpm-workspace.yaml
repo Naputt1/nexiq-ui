@@ -13,7 +13,7 @@ strictPeerDependencies: false
 shamefullyHoist: true
 nodeLinker: hoisted
 
-ignore-workspace-root-check: true
+ignoreWorkspaceRootCheck: true
 
 overrides:
   '@nexiq/component-extension': link:../nexiq/packages/component-extension
