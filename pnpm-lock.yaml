@@ -67,7 +67,7 @@ importers:
         version: 1.0.1(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@tanstack/react-hotkeys-devtools':
         specifier: ^0.14.38
-        version: 0.14.38(@solidjs/web@2.0.5(solid-js@2.0.5))(@tanstack/hotkeys@0.49.0)(@tanstack/react-devtools@0.10.15(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.5)
+        version: 0.14.40(@solidjs/web@2.0.5(solid-js@2.0.5))(@tanstack/hotkeys@0.50.0)(@tanstack/react-devtools@0.10.15(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.5)
       '@tanstack/react-virtual':
         specifier: ^3.14.34
         version: 3.14.34(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2507,14 +2507,14 @@ packages:
     resolution: {integrity: sha512-k0ElL62mtlJQ9hY8eSEBH67rG8my0a3WBEoYLH+RaKygqGrkuhtBVEf0WkgxooVsTY9inmBDrjDRL0VY5kUoYw==}
     engines: {node: '>=18'}
 
-  '@tanstack/hotkeys-devtools@1.14.7':
-    resolution: {integrity: sha512-bJndb99pVYSu15u+7xiUJf4rz+iemuvPlBY6kZ0xFsHpnDMg4/xdmHhteBL0c3FN5v6/VZSAzBCk6lNoPmgwDA==}
+  '@tanstack/hotkeys-devtools@1.14.9':
+    resolution: {integrity: sha512-S9zbLHVlafcS+9Vb1WIUsS9grcBB1qemDhFCTPFCRMBGs5mCau3wbg5q77C4Flf3mbtVltCfsXY51cfla6BKwg==}
     engines: {node: '>=22.12.0'}
     peerDependencies:
-      '@tanstack/hotkeys': 0.49.0
+      '@tanstack/hotkeys': 0.50.0
 
-  '@tanstack/hotkeys@0.49.0':
-    resolution: {integrity: sha512-3aZbEBJeI7grV1YZetoyJFyEMBPFf8fu/JmQoxVtE4ka7AwUAv+ER6VLpJHmnqXkRUnWOxfQh/EKmR8gwpHfMw==}
+  '@tanstack/hotkeys@0.50.0':
+    resolution: {integrity: sha512-2FUWZHFOz9GC3WjM49jajQwbAVHZU+/lJiDxlebw3IOgO0sXu3AJucy6hsLdVHA6yj+m8fJD09E6VTppwc53jg==}
     engines: {node: '>=20'}
 
   '@tanstack/hotkeys@1.0.1':
@@ -2530,8 +2530,8 @@ packages:
       react: '>=16.8'
       react-dom: '>=16.8'
 
-  '@tanstack/react-hotkeys-devtools@0.14.38':
-    resolution: {integrity: sha512-ozgGvrlrPDz9l9VT5dEQFo3jqo5IiyAv/OZufHJhTqY91EpL3fcfEmGeROB0JxqIYyf/FgsdyKCM+6nuv6mqtw==}
+  '@tanstack/react-hotkeys-devtools@0.14.40':
+    resolution: {integrity: sha512-eMTWSBYMRJ3r5oFtoFtJxRTqAA9no5yI20Facl7rSTxn+DSQ4BATqRHJUEx70O/ERNdvdEm2cIUv6jISsqRL6w==}
     engines: {node: '>=20'}
     peerDependencies:
       '@tanstack/react-devtools': '>=0.10.14'
@@ -7137,12 +7137,12 @@ snapshots:
       - csstype
       - utf-8-validate
 
-  '@tanstack/hotkeys-devtools@1.14.7(@tanstack/hotkeys@0.49.0)(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react@19.3.1)':
+  '@tanstack/hotkeys-devtools@1.14.9(@tanstack/hotkeys@0.50.0)(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react@19.3.1)':
     dependencies:
       '@solidjs/web': 2.0.5(solid-js@2.0.5)
       '@tanstack/devtools-ui': 0.8.0(csstype@3.2.4)
       '@tanstack/devtools-utils': 0.8.0(@solidjs/web@2.0.5(solid-js@2.0.5))(@types/react@19.3.4)(preact@10.29.8)(react@19.3.1)(solid-js@2.0.5)
-      '@tanstack/hotkeys': 0.49.0
+      '@tanstack/hotkeys': 0.50.0
       clsx: 2.1.1
       goober: 2.2.0(csstype@3.2.4)
       match-sorter: 8.3.2
@@ -7156,7 +7156,7 @@ snapshots:
       - svelte
       - vue
 
-  '@tanstack/hotkeys@0.49.0': {}
+  '@tanstack/hotkeys@0.50.0': {}
 
   '@tanstack/hotkeys@1.0.1': {}
 
@@ -7172,10 +7172,10 @@ snapshots:
       - csstype
       - utf-8-validate
 
-  '@tanstack/react-hotkeys-devtools@0.14.38(@solidjs/web@2.0.5(solid-js@2.0.5))(@tanstack/hotkeys@0.49.0)(@tanstack/react-devtools@0.10.15(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.5)':
+  '@tanstack/react-hotkeys-devtools@0.14.40(@solidjs/web@2.0.5(solid-js@2.0.5))(@tanstack/hotkeys@0.50.0)(@tanstack/react-devtools@0.10.15(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@types/react-dom@19.3.0(@types/react@19.3.4))(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(solid-js@2.0.5)':
     dependencies:
       '@tanstack/devtools-utils': 0.8.0(@solidjs/web@2.0.5(solid-js@2.0.5))(@types/react@19.3.4)(preact@10.29.8)(react@19.3.1)(solid-js@2.0.5)
-      '@tanstack/hotkeys-devtools': 1.14.7(@tanstack/hotkeys@0.49.0)(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react@19.3.1)
+      '@tanstack/hotkeys-devtools': 1.14.9(@tanstack/hotkeys@0.50.0)(@types/react@19.3.4)(csstype@3.2.4)(preact@10.29.8)(react@19.3.1)
       '@types/react': 19.3.4
       '@types/react-dom': 19.3.0(@types/react@19.3.4)
       react: 19.3.1
