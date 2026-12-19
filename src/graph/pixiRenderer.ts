@@ -30,6 +30,9 @@ export class PixiRenderer {
   isReady = false;
   readyPromise: Promise<void>;
   private renderQueued = false;
+  private frameQueued = false;
+  private gestureAnimationFrame: number | null = null;
+  private gestureStopCondition: (() => boolean) | null = null;
 
   private items = new Map<string, PIXI.Container>();
   private edges = new Map<string, PIXI.Container>();
@@ -108,6 +111,7 @@ export class PixiRenderer {
         antialias: true,
         resolution: window.devicePixelRatio || 1,
         autoDensity: true,
+        autoStart: false,
         backgroundColor: this.theme === "dark" ? 0x1e1e1e : 0xffffff,
         preference: "webgl", // Force WebGL to avoid GPU issues with Skia/WebGPU in some environments
       });
@@ -126,7 +130,9 @@ export class PixiRenderer {
       worldWidth: 1000,
       worldHeight: 1000,
       events: this.app.renderer.events,
+      noTicker: true,
     });
+    this.syncViewportHitArea();
 
     this.app.stage.addChild(this.viewport);
     this.viewport.drag().pinch().wheel().decelerate();
@@ -148,10 +154,15 @@ export class PixiRenderer {
 
     this.viewport.on("moved", () => {
       this.enforceViewportPolicy();
+      this.syncViewportHitArea();
       this.publishZoomState();
       this.scheduleViewportSettled();
       this.requestMinimapRender();
+      if (this.gestureAnimationFrame === null) this.requestFrame();
     });
+
+    this.viewport.on("drag-end", () => this.startDecelerationClock());
+    this.viewport.on("pinch-end", () => this.startDecelerationClock());
 
     this.viewport.on("rightclick", (e) => {
       this.onRightClick?.(null, e.client.x, e.client.y);
@@ -170,6 +181,7 @@ export class PixiRenderer {
   }
 
   destroy() {
+    this.isReady = false;
     if (this.bindId) {
       this.graph.unbind(this.bindId);
     }
@@ -190,6 +202,7 @@ export class PixiRenderer {
       cancelAnimationFrame(this.resizeAnimationFrame);
       this.resizeAnimationFrame = null;
     }
+    this.stopGestureClock();
 
     const doDestroy = () => {
       try {
@@ -222,6 +235,8 @@ export class PixiRenderer {
       this.publishZoomState();
       this.scheduleViewportSettled();
       this.requestMinimapRender();
+      this.syncViewportHitArea();
+      this.requestFrame();
       this.resizeAnimationFrame = null;
     });
   }
@@ -246,8 +261,11 @@ export class PixiRenderer {
           this.viewportChangeInProgress = false;
           this.publishZoomState();
           this.scheduleViewportSettled();
+          this.syncViewportHitArea();
+          this.requestFrame();
         },
       });
+      this.startGestureClock(() => !this.viewportChangeInProgress);
     }
   }
 
@@ -291,6 +309,8 @@ export class PixiRenderer {
     this.publishZoomState();
     this.scheduleViewportSettled();
     this.requestMinimapRender();
+    this.syncViewportHitArea();
+    this.requestFrame();
   }
 
   setCustomColors(colors: CustomColors) {
@@ -323,6 +343,8 @@ export class PixiRenderer {
     this.publishZoomState();
     this.scheduleViewportSettled();
     this.requestMinimapRender();
+    this.syncViewportHitArea();
+    this.requestFrame();
   }
 
   getZoomRange() {
@@ -387,6 +409,7 @@ export class PixiRenderer {
     this.minimapTimeout = setTimeout(() => {
       this.minimapContainer.visible = false;
       this.minimapTimeout = null;
+      this.requestFrame();
     }, 2000);
   }
 
@@ -489,6 +512,8 @@ export class PixiRenderer {
       .rect(vpX, vpY, vpW, vpH)
       .stroke({ color: 0x3b82f6, width: 1 })
       .fill({ color: 0x3b82f6, alpha: 0.1 });
+
+    this.requestFrame();
   }
 
   private clampZoomValue(zoom: number) {
@@ -670,6 +695,65 @@ export class PixiRenderer {
     }
   }
 
+  private syncViewportHitArea() {
+    if (!this.viewport || this.viewport.forceHitArea) return;
+    this.viewport.hitArea = new PIXI.Rectangle(
+      this.viewport.left,
+      this.viewport.top,
+      this.viewport.worldScreenWidth,
+      this.viewport.worldScreenHeight,
+    );
+  }
+
+  private startDecelerationClock() {
+    const decelerate = this.viewport.plugins.get("decelerate") as {
+      isActive?: () => boolean;
+    } | null;
+    if (!decelerate?.isActive?.()) return;
+    this.startGestureClock(() => !decelerate.isActive?.());
+  }
+
+  private startGestureClock(stopCondition: () => boolean) {
+    this.gestureStopCondition = stopCondition;
+    if (this.gestureAnimationFrame !== null) return;
+
+    let lastTime = performance.now();
+    const step = (now: number) => {
+      const deltaMs = Math.min(now - lastTime, 32);
+      lastTime = now;
+      this.viewport.update(deltaMs);
+      this.syncViewportHitArea();
+      this.requestMinimapRender();
+      this.app.render();
+      if (this.gestureStopCondition?.()) {
+        this.gestureAnimationFrame = null;
+        this.gestureStopCondition = null;
+        return;
+      }
+      this.gestureAnimationFrame = requestAnimationFrame(step);
+    };
+    this.gestureAnimationFrame = requestAnimationFrame(step);
+  }
+
+  private stopGestureClock() {
+    if (this.gestureAnimationFrame !== null) {
+      cancelAnimationFrame(this.gestureAnimationFrame);
+      this.gestureAnimationFrame = null;
+    }
+    this.gestureStopCondition = null;
+  }
+
+  private requestFrame() {
+    if (this.frameQueued || !this.isReady) return;
+    this.frameQueued = true;
+    requestAnimationFrame(() => {
+      this.frameQueued = false;
+      if (!this.isReady) return;
+      this.syncViewportHitArea();
+      this.app.render();
+    });
+  }
+
   public requestRender() {
     if (this.renderQueued || !this.isReady) return;
     this.renderQueued = true;
@@ -718,6 +802,8 @@ export class PixiRenderer {
     this.publishZoomState();
     this.scheduleViewportSettled();
     this.requestMinimapRender();
+    this.syncViewportHitArea();
+    this.app.render();
     this.onRenderComplete?.(performance.now() - renderStartedAt);
   }
 
