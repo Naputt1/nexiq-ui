@@ -24,7 +24,6 @@ import { ProjectSelectionModal } from "./ProjectSelectionModal";
 import {
   Tooltip,
   TooltipContent,
-  TooltipProvider,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
 import type { GraphViewBufferView } from "@/view-snapshot/codec";
@@ -257,10 +256,10 @@ export function ProjectSidebar({
 
       <SidebarContent className="flex flex-col min-h-0">
         {isCollapsed ? (
-          <TooltipProvider>
-            <div className="flex flex-col items-center gap-4 py-4">
-              <Tooltip>
-                <TooltipTrigger asChild>
+          <div className="flex flex-col items-center gap-4 py-4">
+            <Tooltip>
+              <TooltipTrigger
+                render={
                   <button
                     onClick={() => setActiveTab("projects")}
                     className={cn(
@@ -271,11 +270,13 @@ export function ProjectSidebar({
                   >
                     <Files className="h-5 w-5" />
                   </button>
-                </TooltipTrigger>
-                <TooltipContent side="right">Explorer</TooltipContent>
-              </Tooltip>
-              <Tooltip>
-                <TooltipTrigger asChild>
+                }
+              />
+              <TooltipContent side="right">Explorer</TooltipContent>
+            </Tooltip>
+            <Tooltip>
+              <TooltipTrigger
+                render={
                   <button
                     onClick={() => setActiveTab("git")}
                     className={cn(
@@ -285,24 +286,26 @@ export function ProjectSidebar({
                   >
                     <GitBranch className="h-5 w-5" />
                   </button>
-                </TooltipTrigger>
-                <TooltipContent side="right">Git</TooltipContent>
-              </Tooltip>
-              {hasProjectSelector && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
+                }
+              />
+              <TooltipContent side="right">Git</TooltipContent>
+            </Tooltip>
+            {hasProjectSelector && (
+              <Tooltip>
+                <TooltipTrigger
+                  render={
                     <button
                       onClick={() => setIsModalOpen(true)}
                       className={collapsedActionClass}
                     >
                       <Box className="h-5 w-5" />
                     </button>
-                  </TooltipTrigger>
-                  <TooltipContent side="right">Analysis Targets</TooltipContent>
-                </Tooltip>
-              )}
-            </div>
-          </TooltipProvider>
+                  }
+                />
+                <TooltipContent side="right">Analysis Targets</TooltipContent>
+              </Tooltip>
+            )}
+          </div>
         ) : activeTab === "projects" ? (
           <SidebarGroup className="p-0 flex-1 min-h-0 flex flex-col">
             <SidebarHeader className="border-none grow-0">
@@ -362,9 +365,9 @@ export function ProjectSidebar({
           isCollapsed && "flex justify-center p-2",
         )}
       >
-        <TooltipProvider>
-          <Tooltip>
-            <TooltipTrigger asChild>
+        <Tooltip>
+          <TooltipTrigger
+            render={
               <button
                 onClick={() => setSettingsModalOpen(true)}
                 className={cn(
@@ -377,12 +380,12 @@ export function ProjectSidebar({
                   Settings
                 </span>
               </button>
-            </TooltipTrigger>
-            {isCollapsed && (
-              <TooltipContent side="right">Settings</TooltipContent>
-            )}
-          </Tooltip>
-        </TooltipProvider>
+            }
+          />
+          {isCollapsed && (
+            <TooltipContent side="right">Settings</TooltipContent>
+          )}
+        </Tooltip>
       </SidebarFooter>
     </ShadcnSidebar>
   );

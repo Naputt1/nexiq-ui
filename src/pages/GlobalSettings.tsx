@@ -65,7 +65,7 @@ const NodeAppearanceInput = ({
         min={8}
         max={80}
         step={1}
-        value={appearance.nodes?.[nodeKey]?.radius || defaultRadius}
+        value={String(appearance.nodes?.[nodeKey]?.radius || defaultRadius)}
         onChange={(e) =>
           updateNodeAppearance(
             nodeKey,

@@ -682,7 +682,7 @@ export const SourceEditorPanel = React.memo(function SourceEditorPanel({
 
         <TabsContent
           value="source"
-          forceMount
+          keepMounted
           className="flex-1 min-h-0 flex flex-col"
         >
           <SourceViewport
@@ -695,7 +695,7 @@ export const SourceEditorPanel = React.memo(function SourceEditorPanel({
 
         <TabsContent
           value="errors"
-          forceMount
+          keepMounted
           className="flex-1 min-h-0 overflow-auto"
         >
           <ErrorList

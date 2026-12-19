@@ -148,7 +148,7 @@ export function NodeDetailsContent({
       )}
       <div className="overflow-y-auto overscroll-contain flex-1 px-4 select-text">
         <Accordion
-          type="multiple"
+          multiple
           defaultValue={defaultExpanded}
           className="w-full"
         >
