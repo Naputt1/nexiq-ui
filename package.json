@@ -2,7 +2,7 @@
   "name": "@nexiq/ui",
   "private": false,
   "version": "1.0.0",
-  "packageManager": "pnpm@12.29.0+sha512.3q6a4pKKUXx0tiL0aCmoYSZcAk2KJvCQDVUaiU8CaVG4w6i/oJzM2hUtNUra4p/eozZn9nrWsZwHlFClI5oocQ==",
+  "packageManager": "pnpm@12.30.1+sha512.d097715d3b7b03933428fe0674dbcebd8feba73d08a05d9e0280138846b4aefecf56d8bf809fca0cd7e7362f28e16cb5fdd5fcd9effd5b44269da9895d4ac7a9",
   "description": "React component structure visualizer",
   "author": "naputt",
   "type": "module",
